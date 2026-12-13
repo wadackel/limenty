@@ -80,13 +80,14 @@ android {
         }
         // The emulator CI's instrumentation job runs on: `./gw :app:ciDebugAndroidTest`. The same
         // profile as `tools/emu create`, so a test that passes on the AVD people iterate on meets
-        // the same display in CI; the ATD image because it boots in about half the time.
+        // the same display in CI. Not an ATD image, which boots faster but ships without a lock screen
+        // ("The device does not support lock screen"), and the app lock tests need to set a PIN.
         managedDevices {
             localDevices {
                 create("ci") {
                     device = "7.6\" Fold-in with outer display"
                     apiLevel = 36
-                    systemImageSource = "aosp-atd"
+                    systemImageSource = "google"
                 }
             }
         }
