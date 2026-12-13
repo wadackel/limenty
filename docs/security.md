@@ -82,7 +82,8 @@ phone's screen turns off. A device with no secure screen lock is never locked.
   take no input until it is unlocked: a cover takes every touch, they are removed from the screen
   reader and from keyboard focus (also while they slide out after a cancel), and the dialogs and
   sheets they raise, which are windows of their own, draw nothing while locked.
-  A press on a covered screen asks nothing: the sheet comes back with the next return to the app.
+  A press on a covered screen or on a locked terminal asks nothing: the sheet comes back with the
+  next return to the app.
 - Every press on the host list asks to unlock first. The prompt is the platform's
   `BiometricPrompt` (strong biometric or the screen lock credential, no `CryptoObject`), so it
   works with whatever the device offers. Cancelling it leaves the app as it was.
