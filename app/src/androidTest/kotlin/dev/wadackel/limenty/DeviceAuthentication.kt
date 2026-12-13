@@ -39,8 +39,13 @@ class DeviceAuthentication : TestRule {
         /** Sets the PIN if there is none, then authenticates with it. */
         fun authenticate() {
             requireEmulator()
-            if (!isSecure) shell("locksettings set-pin $pin")
-            check(isSecure) { "the emulator has no screen lock and one could not be set" }
+            var said = ""
+            if (!isSecure) said = shell("locksettings set-pin $pin")
+            check(isSecure) {
+                "the emulator has no screen lock and one could not be set: locksettings said '${said.trim()}', " +
+                    "get-disabled '${shell("locksettings get-disabled").trim()}', " +
+                    "flavor '${shell("getprop ro.build.flavor").trim()}'"
+            }
             shell("locksettings verify --old $pin")
         }
 
