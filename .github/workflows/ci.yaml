@@ -171,7 +171,9 @@ jobs:
 
       # A Gradle-managed emulator (`ci` in app/build.gradle.kts): Gradle downloads the image,
       # boots it, runs the suite and shuts it down, so there is no emulator action to pin.
-      # The software renderer because the runner has no GPU.
+      # The software renderer because the runner has no GPU. The device has no screen lock, which the
+      # app's lock needs: there is no hook to run adb between boot and the tests, so the tests that
+      # open the app or the credential key set a PIN themselves (DeviceAuthentication).
       - name: Instrumentation tests
         run: >-
           nix develop -c ./gradlew :app:ciDebugAndroidTest
