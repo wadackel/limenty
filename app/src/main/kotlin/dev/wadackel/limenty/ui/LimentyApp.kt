@@ -14,7 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +30,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.wadackel.limenty.AppContainer
 import dev.wadackel.limenty.BuildConfig
 import dev.wadackel.limenty.core.common.log.LogTags
@@ -57,6 +63,7 @@ import dev.wadackel.limenty.ui.about.BuildInfo
 import dev.wadackel.limenty.ui.hosts.HostFormScreen
 import dev.wadackel.limenty.ui.hosts.HostListScreen
 import dev.wadackel.limenty.ui.hosts.HostStatus
+import dev.wadackel.limenty.ui.hosts.rememberLockedPreview
 import dev.wadackel.limenty.ui.hosts.rememberSessionPreview
 import dev.wadackel.limenty.ui.settings.KeyBarSettingsScreen
 import dev.wadackel.limenty.ui.settings.SettingsScreen
@@ -67,6 +74,7 @@ import dev.wadackel.limenty.ui.terminal.PasswordPromptContext
 import dev.wadackel.limenty.ui.terminal.TerminalScreen
 import dev.wadackel.limenty.ui.theme.LimentyMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -192,6 +200,14 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
         mutableStateOf<Destination>(Destination.Hosts)
     }
     var selectedHostId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Whether the soft keyboard was up when the app was last in front, for the terminal to bring it
+    // back after an unlock. Only updated while the window has focus: leaving closes the keyboard
+    // before the lock arrives, and what matters is the state from before.
+    var keyboardWasOpen by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    // The host a cancelled unlock came from, to be brought into view on the cover display's list.
+    var revealHostId by remember { mutableStateOf<String?>(null) }
 
     val hosts by container.hosts.hosts.collectAsState()
     val preferences by container.settings.values.collectAsState()
@@ -202,6 +218,13 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
     val awaitingPassword by container.awaitingPassword.collectAsState()
     val lanServices by container.lan.services.collectAsState()
     val lanSettled by container.lan.settled.collectAsState()
+    val locked by container.lock.locked.collectAsState()
+    LaunchedEffect(imeVisible, windowFocused, locked) {
+        if (windowFocused && !locked) keyboardWasOpen = imeVisible
+    }
+    val foregrounds by container.lock.foregrounds.collectAsState()
+    val hasScreenLock by container.lock.hasScreenLock.collectAsState()
+    val lostPasswords by container.hosts.lostPasswords.collectAsState()
 
     // An unexpected disconnect is the failure most likely to be reported from a device nobody was
     // watching — a fold, a network handoff — and it does not crash, so nothing would otherwise be
@@ -265,7 +288,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
      * Starts a connection with [typedPassword] if there is one, else with what the host has kept,
      * else asks first: nothing is dialled until there is a non-empty password to dial with.
      */
-    fun startConnect(session: TerminalSession, host: HostProfile, typedPassword: String?) {
+    fun startConnect(session: TerminalSession, host: HostProfile, typedPassword: String?, afterUnlock: Boolean = false) {
         // The screen changes first and the password is read afterwards: reading it decrypts
         // through the Keystore, and doing that before the navigation put a key operation between
         // the tap and the terminal appearing. The session shows its connecting overlay meanwhile.
@@ -277,6 +300,26 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                     container.hosts.passwordFor(host.id).also { fromStore = true }
                 }
                 when (choice) {
+                    // The app locked between the press and here. Nothing is dialled and nothing is
+                    // asked: unlocking decides again with what the unlock opened, and a cancel
+                    // closes the session that was only opened for this.
+                    PasswordChoice.Locked -> {
+                        if (afterUnlock) {
+                            // Unlocked, and the store still says locked: asking is the only way on that
+                            // dials nothing, and looping would never end.
+                            log.w("password.ask", "host" to host.displayName, "reason" to "locked")
+                            if (container.connections.session(session.id) != null) container.awaitPassword(session.id)
+                            return@launch
+                        }
+                        container.lock.requestUnlock(
+                            onUnlocked = { startConnect(session, host, typedPassword, afterUnlock = true) },
+                            onCancelled = {
+                                closeSession(session.id)
+                                destination = Destination.Hosts
+                            },
+                        )
+                        return@launch
+                    }
                     is PasswordChoice.Ask -> {
                         log.i("password.ask", "host" to host.displayName, "reason" to choice.reason.logName)
                         // Not marked for a session that was closed meanwhile: nobody would clear it.
@@ -353,6 +396,69 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
     // excluded too, where Back means backgrounding the app rather than going anywhere.
     // Settings registers its own handler too, for the folded display's step from a section back to
     // the index; that one is composed later and so is asked first.
+    fun deleteHost(host: HostProfile) {
+        sessions.firstOrNull { it.hostId == host.id }
+            ?.let { closeSession(it.id) }
+        scope.launch {
+            // The trusted key goes only once the profile is actually gone: taking
+            // it from a host that is still in the list would make the next
+            // connection ask about a fingerprint already accepted for it.
+            container.hosts.delete(host.id)
+                .onFailure {
+                    container.report(
+                        "Could not delete this host. It is still on this device.",
+                    )
+                }
+                .onSuccess {
+                    // The key belongs to the machine rather than the profile, so
+                    // it stays while another profile — another user on the same
+                    // host, say — still connects there. The delete dialog says so.
+                    val stillReached = container.hosts.hosts.value.orEmpty()
+                        .sharingTrustedKeyWith(host).isNotEmpty()
+                    if (stillReached) return@onSuccess
+                    container.knownHosts.forget(host.hostname, host.port).onFailure {
+                        container.report(
+                            "Deleted this host, but its trusted key is still on this " +
+                                "device and will be used if you add the host again.",
+                        )
+                    }
+                }
+        }
+    }
+
+    /**
+     * Runs [action] now when the app is open, and otherwise asks for the device's authentication
+     * first and runs it once it is given. Cancelling leaves everything as it was.
+     *
+     * The one door every press that reaches a host, a password or a setting goes through, so that
+     * there is no second path to forget while the app is locked.
+     */
+    fun unlockThen(action: () -> Unit) {
+        if (container.lock.locked.value) container.lock.requestUnlock(onUnlocked = action) else action()
+    }
+
+    // The sheet is asked for at once when the app comes to the front locked, and again on each
+    // return, but not again after being cancelled: the list behind it is the answer to a cancel.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(locked, foregrounds) {
+        if (!locked) return@LaunchedEffect
+        // The sheet cannot be shown until the activity is resumed, and the composition starts first.
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        container.lock.requestUnlock(onCancelled = { byUser ->
+            if (!byUser) return@requestUnlock
+            // A terminal never stays up locked: it goes back to the list with its host selected on the
+            // unfolded display and brought into view on the cover display, and any other screen
+            // leaves for the list too, keeping what it held until the app is opened again.
+            (destination as? Destination.Terminal)?.let { terminal ->
+                container.connections.session(terminal.sessionId)?.let { session ->
+                    selectedHostId = session.hostId
+                    revealHostId = session.hostId
+                }
+            }
+            destination = Destination.Hosts
+        })
+    }
+
     BackHandler(
         enabled = destination is Destination.Settings ||
             destination is Destination.HostForm ||
@@ -400,7 +506,11 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                     HostListScreen(
                         hosts = stored,
                         statusOf = ::statusOf,
-                        previewOf = { host -> sessionOf(host)?.let { rememberSessionPreview(it) } },
+                        // Not composed at all for a locked app, rather than composed and hidden: the
+                        // session's screen and title are never read while there is no one to show them to.
+                        previewOf = { host ->
+                            sessionOf(host)?.let { if (locked) rememberLockedPreview(it) else rememberSessionPreview(it) }
+                        },
                         palette = settings.palette,
                         mono = container.typefaces.family(
                             TerminalFont.byId(settings.typography.fontId),
@@ -410,43 +520,21 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                         onConnect = ::connect,
                         onAddFound = { destination = Destination.HostForm(null, it) },
                         onEdit = { destination = Destination.HostForm(it.id) },
-                        onDelete = { host ->
-                            sessions.firstOrNull { it.hostId == host.id }
-                                ?.let { closeSession(it.id) }
-                            scope.launch {
-                                // The trusted key goes only once the profile is actually gone: taking
-                                // it from a host that is still in the list would make the next
-                                // connection ask about a fingerprint already accepted for it.
-                                container.hosts.delete(host.id)
-                                    .onFailure {
-                                        container.report(
-                                            "Could not delete this host. It is still on this device.",
-                                        )
-                                    }
-                                    .onSuccess {
-                                        // The key belongs to the machine rather than the profile, so
-                                        // it stays while another profile — another user on the same
-                                        // host, say — still connects there. The delete dialog says so.
-                                        val stillReached = container.hosts.hosts.value.orEmpty()
-                                            .sharingTrustedKeyWith(host).isNotEmpty()
-                                        if (stillReached) return@onSuccess
-                                        container.knownHosts.forget(host.hostname, host.port).onFailure {
-                                            container.report(
-                                                "Deleted this host, but its trusted key is still on this " +
-                                                    "device and will be used if you add the host again.",
-                                            )
-                                        }
-                                    }
-                            }
-                        },
+                        onDelete = { host -> unlockThen { deleteHost(host) } },
                         onDisconnect = { host ->
-                            sessions.firstOrNull { it.hostId == host.id }
-                                ?.let { closeSession(it.id) }
+                            unlockThen {
+                                sessions.firstOrNull { it.hostId == host.id }
+                                    ?.let { closeSession(it.id) }
+                            }
                         },
                         onAdd = { destination = Destination.HostForm(null) },
                         onOpenSettings = { destination = Destination.Settings() },
                         selectedHostId = selectedHostId,
                         onSelectHost = { selectedHostId = it },
+                        locked = locked,
+                        ask = ::unlockThen,
+                        revealHostId = revealHostId,
+                        onRevealed = { revealHostId = null },
                     )
                 }
             }
@@ -474,6 +562,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                         initial = existing,
                         discovered = current.discovered,
                         passwordKept = passwordKept,
+                        screenLock = hasScreenLock,
                         onSave = { profile, forgetPassword ->
                             scope.launch {
                                 when (val outcome = container.hosts.upsert(profile, forgetPassword)) {
@@ -582,7 +671,14 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                             account = host?.let { "${it.username}@${it.hostname}" }.orEmpty(),
                             keepsPassword = host?.keepsPassword ?: true,
                             awaiting = session.id in awaitingPassword,
+                            lost = session.hostId in lostPasswords,
+                            noScreenLock = !hasScreenLock,
                         ),
+                        locked = locked,
+                        // Whether the keyboard is raised again after unlocking is decided here, where
+                        // the setting is: it was open when the app was left, or the setting says it
+                        // always opens on coming back.
+                        reopenKeyboard = keyboardWasOpen || !settings.restoreKeyboardOnReturn,
                         onConnectWithPassword = { password ->
                             scope.launch {
                                 val latest = container.hosts.host(session.hostId)
@@ -637,7 +733,9 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
 
     // The trust prompt is drawn above whatever screen is showing, because the handshake it blocks
     // may well have been started from a different one.
-    pendingHostKey?.let { request ->
+    // Not while locked: a handshake started before the app locked would otherwise be answerable by
+    // whoever is holding the phone. It keeps waiting, on its own deadline, behind the lock.
+    pendingHostKey?.takeUnless { locked }?.let { request ->
         HostKeyOverlay(
             host = request.host,
             algorithm = request.key.algorithm,

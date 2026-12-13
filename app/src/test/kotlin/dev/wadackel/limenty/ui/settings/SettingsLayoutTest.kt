@@ -23,6 +23,20 @@ class SettingsLayoutTest {
         assertNull(foldedPage(null))
     }
 
+    /** A single choice behind a page of its own would be a tap spent for nothing. */
+    @Test
+    fun `the folded display shows the security section on the index, where its choice is`() {
+        assertNull(foldedPage(SettingsSection.Security))
+        assertEquals(SettingsSection.Security, panePage(SettingsSection.Security))
+    }
+
+    @Test
+    fun `security sits between screen and about`() {
+        val order = SettingsSection.entries
+        assertTrue(order.indexOf(SettingsSection.Screen) < order.indexOf(SettingsSection.Security))
+        assertTrue(order.indexOf(SettingsSection.Security) < order.indexOf(SettingsSection.About))
+    }
+
     @Test
     fun `the unfolded display shows appearance until something else is chosen`() {
         assertEquals(SettingsSection.Appearance, panePage(null))

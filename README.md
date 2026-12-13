@@ -86,9 +86,11 @@ under that name.
 
 ### Careful by default
 
-- Passwords are encrypted with AES-GCM under a key held in the Android Keystore. One is typed
-  when you connect and kept only once it has signed in, or not at all if a host asks every time;
-  nothing in the app shows a stored password.
+- A password is typed when you connect and kept only once it has signed in, or not at all if a
+  host asks every time. It is encrypted under a key in the Android Keystore that only opens after
+  the device's own authentication, and nothing in the app shows it. The app locks with the phone:
+  sessions are hidden behind redacted bars until you unlock it, one tap right after you unlock the
+  phone.
 - An unknown host key shows its `SHA256` fingerprint before you trust it. A changed key refuses
   to connect, with no "trust anyway".
 - The remote can write to the clipboard but never read it, and only while Limenty is in front.

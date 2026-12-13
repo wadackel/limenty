@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
+import dev.wadackel.limenty.DeviceAuthentication
 import dev.wadackel.limenty.MainActivity
 import org.junit.Rule
 import org.junit.Test
@@ -27,12 +28,14 @@ class BackNavigationTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
     /**
-     * The permission has to be granted before the activity launches: its dialog keeps the activity
+     * The device authenticates first, so the app opens without the system's PIN sheet; and the
+     * permission has to be granted before the activity launches: its dialog keeps the activity
      * out of the resumed state, and the compose rule has nothing to attach to until it is there.
      */
     @get:Rule
     val rules: RuleChain = RuleChain
-        .outerRule(GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS))
+        .outerRule(DeviceAuthentication())
+        .around(GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS))
         .around(compose)
 
     private val rule get() = compose

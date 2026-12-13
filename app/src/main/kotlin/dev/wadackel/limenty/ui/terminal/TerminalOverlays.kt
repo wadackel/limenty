@@ -114,6 +114,10 @@ fun PasswordPromptOverlay(
     account: String,
     keepsPassword: Boolean,
     rejected: Boolean,
+    /** The kept password was deleted because the device's screen lock changed. */
+    lost: Boolean = false,
+    /** This device has no screen lock, so nothing is kept however the host is set. */
+    noScreenLock: Boolean = false,
     password: String,
     onPasswordChange: (String) -> Unit,
     onConnect: () -> Unit,
@@ -134,6 +138,13 @@ fun PasswordPromptOverlay(
         // the attempt that just failed, and reads as the first thing the dialog says.
         if (rejected) {
             Text("That password did not work.", style = LimentyText.Secondary, color = LimentyColors.Danger)
+        } else if (lost) {
+            // Not in the error colour: nothing the user typed was wrong.
+            Text(
+                "The kept password can no longer be used, because this device's screen lock changed.",
+                style = LimentyText.Secondary,
+                color = LimentyColors.Warn,
+            )
         }
         PasswordField(
             value = password,
@@ -144,7 +155,13 @@ fun PasswordPromptOverlay(
             imeAction = ImeAction.Go,
             keyboardActions = KeyboardActions(onGo = { if (password.isNotEmpty()) onConnect() }),
         )
-        Note(if (keepsPassword) "Kept on this device once it signs in." else "Not kept. This host asks every time.")
+        Note(
+            when {
+                !keepsPassword -> "Not kept. This host asks every time."
+                noScreenLock -> "Set a screen lock in Android settings to keep passwords. Limenty locks with it."
+                else -> "Kept on this device once it signs in."
+            },
+        )
         LimentyDialogActions {
             LimentyTextButton("Back", onBack, color = LimentyColors.Text2)
             LimentyPrimaryButton("Connect", onConnect, enabled = password.isNotEmpty())

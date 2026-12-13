@@ -10,6 +10,7 @@ import dev.wadackel.limenty.core.input.GestureBindings
 import dev.wadackel.limenty.core.input.KeyStep
 import dev.wadackel.limenty.core.terminal.TerminalPalette
 import dev.wadackel.limenty.core.terminal.TerminalTypography
+import dev.wadackel.limenty.lock.LockAfter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ data class TerminalPreferences(
     val doubleTapDragZoom: Boolean = false,
     val arrowPad: ArrowPadSettings = ArrowPadSettings(),
     val restoreKeyboardOnReturn: Boolean = true,
+    val lockAfter: LockAfter = LockAfter.Default,
 ) {
     init {
         require(keySets.isNotEmpty()) { "the bar needs at least one key set" }
@@ -227,6 +229,7 @@ class TerminalSettings(context: Context, private val scope: CoroutineScope) {
             doubleTapDragZoom = preferences.getBoolean(KEY_DOUBLE_TAP_DRAG, defaults.doubleTapDragZoom),
             arrowPad = readArrowPad(defaults.arrowPad),
             restoreKeyboardOnReturn = preferences.getBoolean(KEY_RESTORE_KEYBOARD, defaults.restoreKeyboardOnReturn),
+            lockAfter = LockAfter.parse(preferences.getString(KEY_LOCK_AFTER, null)),
         )
     }
 
@@ -250,6 +253,7 @@ class TerminalSettings(context: Context, private val scope: CoroutineScope) {
             .putString(KEY_GESTURES, encodeGestures(values.gestures))
             .putBoolean(KEY_DOUBLE_TAP_DRAG, values.doubleTapDragZoom)
             .putBoolean(KEY_RESTORE_KEYBOARD, values.restoreKeyboardOnReturn)
+            .putString(KEY_LOCK_AFTER, values.lockAfter.name)
             .apply()
     }
 
@@ -360,5 +364,6 @@ class TerminalSettings(context: Context, private val scope: CoroutineScope) {
         const val KEY_REPEAT_INTERVAL = "arrowRepeatIntervalMillis"
         const val KEY_DEAD_ZONE = "arrowDeadZoneDp"
         const val KEY_RESTORE_KEYBOARD = "restoreKeyboard"
+        const val KEY_LOCK_AFTER = "lockAfter"
     }
 }

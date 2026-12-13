@@ -30,6 +30,27 @@ class PasswordChoiceTest {
     }
 
     @Test
+    fun `a locked store is neither a password nor a question`() = runTest {
+        assertThat(choose(stored = StoredPassword.Locked)).isEqualTo(PasswordChoice.Locked)
+    }
+
+    @Test
+    fun `a host that asks every time never meets the lock, because it never reads the store`() = runTest {
+        assertThat(choose(keeps = false, stored = StoredPassword.Locked)).isEqualTo(PasswordChoice.Ask(AskReason.AskEveryTime))
+    }
+
+    @Test
+    fun `a password typed while the app is locked is still used, since nothing is read`() = runTest {
+        assertThat(choose(typed = "typed", stored = StoredPassword.Locked)).isEqualTo(PasswordChoice.Use("typed"))
+        assertThat(reads).isEqualTo(0)
+    }
+
+    @Test
+    fun `a password lost to a changed screen lock asks, and says why`() = runTest {
+        assertThat(choose(stored = StoredPassword.Lost)).isEqualTo(PasswordChoice.Ask(AskReason.Lost))
+    }
+
+    @Test
     fun `a kept password that is empty is never used`() = runTest {
         assertThat(choose(stored = StoredPassword.Present(""))).isEqualTo(PasswordChoice.Ask(AskReason.Absent))
     }

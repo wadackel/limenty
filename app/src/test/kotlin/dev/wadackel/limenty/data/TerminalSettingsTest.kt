@@ -11,6 +11,7 @@ import dev.wadackel.limenty.core.input.KeyStep
 import dev.wadackel.limenty.core.input.Modifiers
 import dev.wadackel.limenty.core.input.TerminalKey
 import dev.wadackel.limenty.core.terminal.TerminalPalette
+import dev.wadackel.limenty.lock.LockAfter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +72,27 @@ class TerminalSettingsTest {
         assertThat(values.typography.fontSizeSp).isGreaterThan(0f)
         assertThat(values.palette).isEqualTo(TerminalPalette.Default)
         assertThat(values.keySet.scrolling).isNotEmpty()
+    }
+
+    @Test
+    fun theTimeBeforeTheAppLocksIsFiveMinutesUntilChosenAndRememberedAcrossRestarts() {
+        assertThat(storedValues().lockAfter).isEqualTo(LockAfter.FiveMinutes)
+
+        writeSettings { it.copy(lockAfter = LockAfter.OneHour) }
+
+        assertThat(storedValues().lockAfter).isEqualTo(LockAfter.OneHour)
+    }
+
+    @Test
+    fun aLockTimeThatNoLongerExistsReadsAsTheDefaultAndLeavesTheRestAlone() {
+        writeSettings { it.copy(typography = it.typography.copy(fontSizeSp = 19f)) }
+        context.getSharedPreferences("limenty-settings", Context.MODE_PRIVATE)
+            .edit().putString("lockAfter", "Never").commit()
+
+        val values = storedValues()
+
+        assertThat(values.lockAfter).isEqualTo(LockAfter.Default)
+        assertThat(values.typography.fontSizeSp).isEqualTo(19f)
     }
 
     @Test
