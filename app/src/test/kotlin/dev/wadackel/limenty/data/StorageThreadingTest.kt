@@ -77,14 +77,15 @@ class StorageThreadingTest {
     @Test
     fun `a stored password is decrypted away from the thread that asked for it`() = runBlocking {
         // Seeded directly, because the Keystore this would normally come from does not exist
-        // under Robolectric — which also means the decryption fails, and the failure is the
-        // record carrying the thread that attempted it.
+        // under Robolectric — which also means the read fails, and the failure is the record
+        // carrying the thread that attempted it.
+        markCredentialFormatCurrent(context)
         context.getSharedPreferences("limenty-credentials", Context.MODE_PRIVATE)
             .edit()
-            .putString("h1", "AAAAAAAAAAAAAAAAAAAAAAAA")
+            .putString("h1", "v2:AAAAAAAAAAAAAAAAAAAAAAAA")
             .commit()
         val caller = Thread.currentThread().name
-        val hosts = HostRepository(context, CredentialStore(context), scope)
+        val hosts = HostRepository(context, CredentialStore(context, deviceSecure = { true }), scope)
 
         hosts.passwordFor("h1")
 

@@ -32,7 +32,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,16 +74,18 @@ enum class SettingsSection(val title: String) {
     Keyboard("Keyboard & key bar"),
     Gestures("Gestures"),
     Screen("Screen"),
+    Security("Security"),
     About("About"),
 }
 
 /**
  * What the folded display shows for [section]: a sub-screen, or null for the index.
  *
- * Screen is a single switch, and a sub-screen holding one switch is a tap spent for nothing, so on
- * the folded display that switch sits on the index and the section has no page of its own.
+ * Screen is a single switch and Security a single choice, and a sub-screen holding one of either is
+ * a tap spent for nothing, so on the folded display that control sits on the index (the choice in
+ * a box over it) and the section has no page of its own.
  */
-internal fun foldedPage(section: SettingsSection?): SettingsSection? = section?.takeUnless { it == SettingsSection.Screen }
+internal fun foldedPage(section: SettingsSection?): SettingsSection? = section?.takeUnless { it == SettingsSection.Screen || it == SettingsSection.Security }
 
 /** What the unfolded display's pane shows. Its sidebar always has something selected. */
 internal fun panePage(section: SettingsSection?): SettingsSection = section ?: SettingsSection.Appearance
@@ -200,6 +206,20 @@ private fun SettingsContent.Index(onOpen: (SettingsSection) -> Unit, onBack: () 
         }
         SettingsHeading("Screen")
         SettingsGroup { KeepAwakeRow() }
+        SettingsHeading("Security")
+        SettingsGroup {
+            var choosing by remember { mutableStateOf(false) }
+            SettingsRow("Lock after", onClick = { choosing = true }) {
+                Text(preferences.lockAfter.label, style = LimentyText.Secondary)
+            }
+            if (choosing) {
+                LockAfterDialog(
+                    current = preferences.lockAfter,
+                    onChoose = { choice -> onChange { it.copy(lockAfter = choice) } },
+                    onDismiss = { choosing = false },
+                )
+            }
+        }
         SettingsHeading("About")
         SettingsGroup {
             SettingsRow("About Limenty", onClick = { onOpen(SettingsSection.About) }) {
@@ -231,6 +251,7 @@ private fun SettingsContent.TwoPane(selected: SettingsSection, onSelect: (Settin
             NavItem(SettingsSection.Gestures, gestureSummary(), selected, onSelect)
             NavHeading("General")
             NavItem(SettingsSection.Screen, "Keep awake: ${if (preferences.keepScreenAwake) "on" else "off"}", selected, onSelect)
+            NavItem(SettingsSection.Security, "Lock after: ${preferences.lockAfter.label.lowercase()}", selected, onSelect)
             NavItem(SettingsSection.About, version, selected, onSelect)
         }
         Column(
@@ -283,6 +304,10 @@ private fun SettingsContent.Page(
                 sideBySide = gesturesSideBySide,
             )
             SettingsSection.Screen -> SettingsGroup(modifier = Modifier.padding(top = 8.dp)) { KeepAwakeRow() }
+            SettingsSection.Security -> SecurityBody(
+                current = preferences.lockAfter,
+                onChoose = { choice -> onChange { it.copy(lockAfter = choice) } },
+            )
             SettingsSection.About -> about()
         }
         Spacer(Modifier.height(24.dp))

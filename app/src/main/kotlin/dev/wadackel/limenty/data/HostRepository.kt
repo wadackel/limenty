@@ -137,9 +137,13 @@ class HostRepository(
         }
     }
 
+    /** Hosts whose kept password was deleted because the screen lock changed, until they type one. */
+    val lostPasswords: StateFlow<Set<String>> get() = credentials.lostHosts
+
     /**
-     * Decrypts through the Keystore, which is why it does not belong on the thread that taps — and
-     * why only a connection reads it: a screen that shows a host never needs the password itself.
+     * What a connection may use, from the passwords the last unlock opened. The store takes its own
+     * lock and checks the key before answering, which is why this is off the main thread — and why
+     * only a connection reads it: a screen that shows a host never needs the password itself.
      */
     suspend fun passwordFor(hostId: String): StoredPassword = withContext(Dispatchers.IO) {
         credentials.load(hostId)
@@ -167,7 +171,15 @@ class HostRepository(
             if (host == null || !host.keepsPassword || !host.sameDestinationAs(dialled) || password.isEmpty()) {
                 return@withLock Result.success(Unit)
             }
-            credentials.save(host.id, password)
+            // Nothing can be kept without a screen lock to bind the key to, and the answer is not a
+            // failure: the host was told as much when it asked, and a notice about a password that
+            // could never have been kept would be the same message on every connection.
+            if (!credentials.canKeep()) {
+                log.i("credential.keepSkipped", "reason" to "noScreenLock")
+                credentials.settleLostMark(host.id)
+                return@withLock Result.success(Unit)
+            }
+            credentials.save(host.id, password).also { credentials.settleLostMark(host.id) }
         }
     }
 

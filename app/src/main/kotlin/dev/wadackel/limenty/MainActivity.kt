@@ -3,7 +3,11 @@ package dev.wadackel.limenty
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,11 +19,15 @@ import androidx.core.content.ContextCompat
 import androidx.window.layout.WindowMetricsCalculator
 import dev.wadackel.limenty.core.common.log.LogTags
 import dev.wadackel.limenty.core.common.log.TermLog
+import dev.wadackel.limenty.lock.Authentication
+import dev.wadackel.limenty.lock.UnlockPrompt
 import dev.wadackel.limenty.ui.LimentyApp
 import dev.wadackel.limenty.ui.theme.LimentyTheme
 import dev.wadackel.limenty.ui.theme.enableLimentyEdgeToEdge
 
-class MainActivity : ComponentActivity() {
+class MainActivity :
+    ComponentActivity(),
+    UnlockPrompt {
     private val log = TermLog.logger(LogTags.LIFECYCLE)
     private val resizeLog = TermLog.logger(LogTags.RESIZE)
 
@@ -31,7 +39,13 @@ class MainActivity : ComponentActivity() {
 
         requestNotificationPermissionIfNeeded()
 
+        // The switcher's thumbnail is a screenshot the system takes of the window, and the app's
+        // content would sit in it. Hidden rather than blocking screenshots with FLAG_SECURE, which
+        // stay allowed; before Android 13 there is no way to do the first without the second.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+
         val container = (application as LimentyApplication).container
+        container.lock.prompt = this
         setContent {
             LimentyTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -58,6 +72,9 @@ class MainActivity : ComponentActivity() {
     // Discovery follows the activity rather than the host list: a reconnect from the terminal
     // needs a LAN host's current address as much as a tap in the list does.
     override fun onStart() {
+        // Before the first frame of a return: an app that is locked must never draw a frame of what
+        // it holds, so whether it is locked is settled before anything below can compose.
+        (application as LimentyApplication).container.lock.onForeground()
         super.onStart()
         log.i("activity.start")
         (application as LimentyApplication).container.lan.start()
@@ -66,12 +83,45 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         log.i("activity.stop")
-        (application as LimentyApplication).container.lan.stop()
+        val container = (application as LimentyApplication).container
+        container.lan.stop()
+        // A fold or a resize can restart the activity, and that is not the app being left.
+        if (!isChangingConfigurations) container.lock.onBackground()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         log.i("activity.destroy", "finishing" to isFinishing)
+        val lock = (application as LimentyApplication).container.lock
+        if (lock.prompt === this) lock.prompt = null
+    }
+
+    /**
+     * The device's own sheet, with its PIN, pattern or password as well as a strong biometric: what
+     * the Keystore key accepts. No negative button — the platform forbids one beside the device
+     * credential — so cancelling is Back or a touch outside, and arrives as an error.
+     */
+    override fun authenticate(onResult: (Authentication) -> Unit) {
+        val prompt = BiometricPrompt.Builder(this)
+            .setTitle("Unlock Limenty")
+            .setSubtitle("Use your fingerprint or screen lock")
+            .setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            )
+            .build()
+        prompt.authenticate(
+            CancellationSignal(),
+            mainExecutor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onResult(Authentication.Succeeded)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    onResult(Authentication.Declined(errorCode))
+                }
+            },
+        )
     }
 
     /**

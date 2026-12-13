@@ -3,6 +3,9 @@ package dev.wadackel.limenty.ui.hosts
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -31,12 +34,13 @@ class HostFormPasswordTest {
     private val devbox = HostProfile(id = "devbox", name = "Dev box", hostname = "devbox", username = "ada")
     private var saved: Pair<HostProfile, Boolean>? = null
 
-    private fun show(initial: HostProfile?, passwordKept: Boolean = false) {
+    private fun show(initial: HostProfile?, passwordKept: Boolean = false, screenLock: Boolean = true) {
         compose.setContent {
             LimentyTheme {
                 HostFormScreen(
                     initial = initial,
                     passwordKept = passwordKept,
+                    screenLock = screenLock,
                     onSave = { profile, forget -> saved = profile to forget },
                     onCancel = {},
                 )
@@ -55,6 +59,52 @@ class HostFormPasswordTest {
         assertThat(top("Destination")).isLessThan(top("Password"))
         assertThat(top("Password")).isLessThan(top("Label"))
         compose.onNodeWithText("Keep it once it works").assertIsSelected()
+    }
+
+    @Test
+    fun `without a screen lock keeping is disabled and says why, and asking every time is selected`() {
+        show(initial = null, screenLock = false)
+
+        compose.onNodeWithText("Needs a screen lock on this device.").assertExists()
+        compose.onNodeWithText("Keep it once it works").assertIsNotEnabled()
+        compose.onNodeWithText("Ask every time").assertIsSelected()
+        compose.onNodeWithText("Keep it once it works").assertIsNotSelected()
+        compose.onNodeWithText(
+            "Set a screen lock in Android settings to keep passwords. Limenty locks with it.",
+        ).assertExists()
+    }
+
+    @Test
+    fun `without a screen lock the note sits under the two options`() {
+        show(initial = null, screenLock = false)
+
+        assertThat(top("Ask every time")).isLessThan(
+            top("Set a screen lock in Android settings to keep passwords. Limenty locks with it."),
+        )
+        assertThat(
+            top("Set a screen lock in Android settings to keep passwords. Limenty locks with it."),
+        ).isLessThan(top("Label"))
+    }
+
+    @Test
+    fun `a host saved without a screen lock is saved as asking every time, as the form showed`() {
+        show(initial = devbox, screenLock = false)
+        field(1).performTextReplacement("grace")
+
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+
+        assertThat(saved!!.first.keepsPassword).isFalse()
+    }
+
+    @Test
+    fun `with a screen lock keeping is enabled and the notes about a missing lock are absent`() {
+        show(initial = null, screenLock = true)
+
+        compose.onNodeWithText("Keep it once it works").assertIsEnabled()
+        compose.onNodeWithText("Needs a screen lock on this device.").assertDoesNotExist()
+        compose.onNodeWithText(
+            "Set a screen lock in Android settings to keep passwords. Limenty locks with it.",
+        ).assertDoesNotExist()
     }
 
     @Test

@@ -67,6 +67,14 @@ reproduces that configuration from scratch. `tools/emu start` passes `-crash-rep
 with crash reports left from an earlier run, the emulator otherwise stops at "Showing crashdialog
 to get consent" and never boots.
 
+The AVD carries a screen lock, PIN `1234`: the app locks with it and keeps passwords behind it, so
+without one most of the app cannot be exercised. `tools/emu start` now stops at the lock screen once
+the phone has been restarted. Set it with `adb shell locksettings set-pin 1234` and open it with
+`adb shell locksettings verify --old 1234`, which also starts the key's 60-second window (a
+`wm dismiss-keyguard` and the PIN do the same). The instrumentation tests that open the app or the
+credential key use `DeviceAuthentication`, which sets the PIN when there is none and verifies it,
+and refuses anything that is not an emulator; the CI emulator gets its PIN the same way.
+
 `tools/app itest` installs the app, runs `connectedDebugAndroidTest`, and uninstalls it, so the
 app's data on that emulator is gone afterwards; it says so before it starts. Arguments after
 `itest` go to Gradle, which is how one class is run while iterating:

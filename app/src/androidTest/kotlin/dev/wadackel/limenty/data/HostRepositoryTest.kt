@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import dev.wadackel.limenty.DeviceAuthentication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,6 +12,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -21,12 +23,21 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class HostRepositoryTest {
+    @get:Rule
+    val authentication = DeviceAuthentication()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val file = File(context.filesDir, "hosts.json")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun newRepository() = HostRepository(context, CredentialStore(context), scope)
+    /** Opened the way the app is once the person has unlocked it, so what was kept can be read. */
+    private fun openedStore() = CredentialStore(context).also {
+        it.reconcile()
+        check(it.unlock() is UnlockResult.Opened) { "the store did not open after authenticating" }
+    }
+
+    private fun newRepository() = HostRepository(context, openedStore(), scope)
 
     /** What a fresh process would see, once its repository has finished reading the file. */
     private fun storedHosts() = runBlocking {
@@ -45,7 +56,7 @@ class HostRepositoryTest {
     }
 
     private fun clear() {
-        val credentials = CredentialStore(context)
+        val credentials = CredentialStore(context).also { it.reconcile() }
         storedHosts().forEach { credentials.forget(it.id) }
         file.delete()
     }
@@ -85,7 +96,7 @@ class HostRepositoryTest {
             repository.delete("alpha")
 
             assertThat(storedHosts()).isEmpty()
-            assertThat(CredentialStore(context).load("alpha")).isEqualTo(StoredPassword.Absent)
+            assertThat(openedStore().load("alpha")).isEqualTo(StoredPassword.Absent)
         }
     }
 
@@ -188,6 +199,36 @@ class HostRepositoryTest {
 
             assertThat(repository.passwordFor("alpha")).isEqualTo(StoredPassword.Absent)
             assertThat(repository.host("alpha")).isNotNull()
+        }
+    }
+
+    @Test
+    fun aPasswordThatSignedInWhileTheWindowWasShutIsKeptAndOpensAtTheNextUnlock() {
+        runBlocking {
+            val repository = newRepository()
+            repository.upsert(profile("alpha"))
+            Thread.sleep((CredentialStore.WINDOW_SECONDS + 2) * 1_000L)
+
+            assertThat(repository.keepPassword(profile("alpha"), "typed at the prompt").isSuccess).isTrue()
+
+            DeviceAuthentication.authenticate()
+            assertThat(newRepository().passwordFor("alpha")).isEqualTo(StoredPassword.Present("typed at the prompt"))
+        }
+    }
+
+    @Test
+    fun aPasswordThatSignedInOnADeviceWithoutAScreenLockIsNotKeptAndIsNotAFailure() {
+        runBlocking {
+            val repository = newRepository()
+            repository.upsert(profile("alpha"))
+            DeviceAuthentication.clear()
+
+            try {
+                assertThat(repository.keepPassword(profile("alpha"), "typed").isSuccess).isTrue()
+                assertThat(repository.isPasswordKept("alpha")).isFalse()
+            } finally {
+                DeviceAuthentication.authenticate()
+            }
         }
     }
 }

@@ -97,6 +97,19 @@ class PressTargetSizeTest {
     }
 
     @Test
+    fun `everything pressed on the locked host list is large enough to press`() {
+        show { HostList(selectedHostId = null, locked = true) }
+        assertPressablesAreLargeEnough("locked host list")
+    }
+
+    @Test
+    @Config(qualifiers = UNFOLDED)
+    fun `everything pressed on the locked host list beside a host's detail is large enough to press`() {
+        show { HostList(selectedHostId = "devbox", locked = true) }
+        assertPressablesAreLargeEnough("locked host list with detail")
+    }
+
+    @Test
     fun `everything pressed in the dialog that confirms deleting a host is large enough to press`() {
         show { HostList(selectedHostId = null) }
         compose.onNodeWithContentDescription("More for devbox").performClick()
@@ -108,6 +121,14 @@ class PressTargetSizeTest {
     fun `everything pressed on the host form is large enough to press`() {
         show { HostFormScreen(initial = devbox, passwordKept = false, onSave = { _, _ -> }, onCancel = {}) }
         assertPressablesAreLargeEnough("host form")
+    }
+
+    @Test
+    fun `everything pressed on the host form of a device without a screen lock is large enough to press`() {
+        show {
+            HostFormScreen(initial = devbox, passwordKept = false, screenLock = false, onSave = { _, _ -> }, onCancel = {})
+        }
+        assertPressablesAreLargeEnough("host form without a screen lock")
     }
 
     @Test
@@ -155,6 +176,33 @@ class PressTargetSizeTest {
             )
         }
         assertPressablesAreLargeEnough("terminal")
+    }
+
+    @Test
+    fun `everything pressed in the lock time choices is large enough to press`() {
+        show { Settings(section = null) }
+        compose.onNodeWithText("Lock after").performClick()
+        assertPressablesAreLargeEnough("lock time choices")
+    }
+
+    @Test
+    fun `everything pressed on the password prompt of a lost password is large enough to press`() {
+        show {
+            Box(Modifier.fillMaxSize().background(LimentyColors.Bg)) {
+                PasswordPromptOverlay(
+                    account = "ada@devbox",
+                    keepsPassword = true,
+                    rejected = false,
+                    lost = true,
+                    noScreenLock = true,
+                    password = "",
+                    onPasswordChange = {},
+                    onConnect = {},
+                    onBack = {},
+                )
+            }
+        }
+        assertPressablesAreLargeEnough("password prompt, lost")
     }
 
     @Test
@@ -308,11 +356,17 @@ class PressTargetSizeTest {
     )
 
     @Composable
-    private fun HostList(selectedHostId: String?) {
+    private fun HostList(selectedHostId: String?, locked: Boolean = false) {
         HostListScreen(
             hosts = listOf(devbox, homelab),
             statusOf = { if (it.id == "devbox") HostStatus.Connected else HostStatus.Disconnected },
-            previewOf = { if (it.id == "devbox") SessionPreview(lines = listOf("ada@devbox ~", "❯"), meta = "tmux · 14m") else null },
+            previewOf = {
+                when {
+                    it.id != "devbox" -> null
+                    locked -> SessionPreview(lines = emptyList(), meta = "14m")
+                    else -> SessionPreview(lines = listOf("ada@devbox ~", "❯"), meta = "tmux · 14m")
+                }
+            },
             palette = TerminalPalette.Default,
             mono = FontFamily.Monospace,
             found = emptyList(),
@@ -326,6 +380,7 @@ class PressTargetSizeTest {
             onOpenSettings = {},
             selectedHostId = selectedHostId,
             onSelectHost = {},
+            locked = locked,
         )
     }
 

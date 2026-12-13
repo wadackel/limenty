@@ -13,6 +13,9 @@ enum class AskReason(val logName: String) {
 
     /** A password is kept and cannot be read. */
     Unreadable("unreadable"),
+
+    /** The screen lock a kept password was bound to changed, so it was deleted. */
+    Lost("lost"),
 }
 
 /** The one answer to "which password does this connection use". */
@@ -23,14 +26,21 @@ sealed interface PasswordChoice {
     }
 
     data class Ask(val reason: AskReason) : PasswordChoice
+
+    /**
+     * The app is locked, so the store cannot say what is kept. Neither a password nor a question:
+     * answering "ask" would show the password prompt over a host that has one, and answering "use"
+     * has nothing to use. The caller unlocks and decides again.
+     */
+    data object Locked : PasswordChoice
 }
 
 /**
  * Settles which password a connection to a host uses, before anything is dialled.
  *
- * A password just typed wins. A host that asks every time never reads the store. Everything else
- * that does not come to a non-empty password is a question for the user, never an attempt with
- * what is left over.
+ * A password just typed wins. A host that asks every time never reads the store. A locked store is
+ * neither an answer nor a question. Everything else that does not come to a non-empty password is a
+ * question for the user, never an attempt with what is left over.
  */
 suspend fun choosePassword(
     keepsPassword: Boolean,
@@ -44,6 +54,8 @@ suspend fun choosePassword(
             if (stored.password.isEmpty()) PasswordChoice.Ask(AskReason.Absent) else PasswordChoice.Use(stored.password)
         StoredPassword.Absent -> PasswordChoice.Ask(AskReason.Absent)
         StoredPassword.Unreadable -> PasswordChoice.Ask(AskReason.Unreadable)
+        StoredPassword.Lost -> PasswordChoice.Ask(AskReason.Lost)
+        StoredPassword.Locked -> PasswordChoice.Locked
     }
 }
 

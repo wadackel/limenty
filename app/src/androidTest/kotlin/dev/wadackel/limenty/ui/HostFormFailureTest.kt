@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
+import dev.wadackel.limenty.DeviceAuthentication
 import dev.wadackel.limenty.MainActivity
 import org.junit.After
 import org.junit.Rule
@@ -34,7 +35,8 @@ class HostFormFailureTest {
 
     @get:Rule
     val rules: RuleChain = RuleChain
-        .outerRule(GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS))
+        .outerRule(DeviceAuthentication())
+        .around(GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS))
         .around(compose)
 
     private val hostsFile: File

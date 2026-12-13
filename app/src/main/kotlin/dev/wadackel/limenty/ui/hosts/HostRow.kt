@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +59,7 @@ import dev.wadackel.limenty.data.shortHostName
 import dev.wadackel.limenty.ui.components.LimentyChevron
 import dev.wadackel.limenty.ui.components.LimentyIconButton
 import dev.wadackel.limenty.ui.components.LimentyTextButtonInset
+import dev.wadackel.limenty.ui.components.RedactedCover
 import dev.wadackel.limenty.ui.components.overhangVertically
 import dev.wadackel.limenty.ui.theme.LimentyColors
 import dev.wadackel.limenty.ui.theme.LimentyShapes
@@ -103,6 +106,27 @@ fun rememberSessionPreview(session: TerminalSession): SessionPreview {
     }.joinToString(" · ")
     return SessionPreview(lines = lines, meta = meta)
 }
+
+/**
+ * What a locked host shows of its session: how long it has been connected, and nothing else.
+ *
+ * A separate function rather than a flag on [rememberSessionPreview], so that no code path in the
+ * locked list reads the screen or the title: the uptime is a clock, not content.
+ */
+@Composable
+fun rememberLockedPreview(session: TerminalSession): SessionPreview {
+    var uptime by remember(session) { mutableStateOf(session.connectedFor()) }
+    LaunchedEffect(session) {
+        while (true) {
+            uptime = session.connectedFor()
+            delay(UPTIME_INTERVAL_MILLIS)
+        }
+    }
+    return SessionPreview(lines = emptyList(), meta = uptime?.let(::formatUptime).orEmpty())
+}
+
+/** What a screen reader says of a locked card, in place of the preview it cannot be given. */
+internal fun lockedCardDescription(name: String, uptime: String): String = "$name, connected${if (uptime.isEmpty()) "" else " $uptime"}, locked. Double tap to unlock."
 
 /**
  * A duration at the granularity a glance needs: minutes up to an hour, then hours.
@@ -163,6 +187,8 @@ fun HostRow(
     onOpen: () -> Unit,
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The app is locked: the preview is bars, and pressing anything asks to unlock first. */
+    locked: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -171,6 +197,15 @@ fun HostRow(
             .background(LimentyColors.Surface)
             // The whole card opens the host — `Resume` is a signal inside it, not a separate button.
             .clickable(onClick = onOpen)
+            .then(
+                if (locked && preview != null) {
+                    Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = lockedCardDescription(host.displayName, preview.meta)
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .padding(LimentySpacing.SurfacePadding),
     ) {
         Row(
@@ -199,26 +234,37 @@ fun HostRow(
         Address(host, mono, modifier = Modifier.padding(top = 4.dp))
         if (absent) AbsentNote(modifier = Modifier.padding(top = 6.dp))
         if (preview != null) {
-            PreviewLines(
-                preview = preview,
-                palette = palette,
-                mono = mono,
-                textStyle = CardPreviewText,
+            Box(
                 modifier = Modifier
                     .padding(top = 12.dp)
                     .fillMaxWidth()
                     .height(150.dp)
                     .clip(LimentyShapes.Small)
-                    .background(Color(palette.background))
-                    .padding(LimentySpacing.SmallPadding),
-            )
+                    .background(Color(palette.background)),
+            ) {
+                PreviewLines(
+                    preview = preview,
+                    palette = palette,
+                    mono = mono,
+                    textStyle = CardPreviewText,
+                    modifier = Modifier.padding(LimentySpacing.SmallPadding),
+                )
+                RedactedCover(
+                    locked = locked,
+                    seed = host.id,
+                    palette = palette,
+                    lineHeight = with(LocalDensity.current) { CardPreviewText.lineHeight.toDp() },
+                    modifier = Modifier.matchParentSize(),
+                    contentPadding = PaddingValues(LimentySpacing.SmallPadding),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PreviewMeta(preview.meta, mono, modifier = Modifier.weight(1f, fill = false))
-                OpenHint("Resume")
+                OpenHint(if (locked) "Unlock" else "Resume")
             }
         }
     }
@@ -284,6 +330,8 @@ internal fun HostDetail(
     onDisconnect: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The app is locked: the preview is bars, and pressing anything asks to unlock first. */
+    locked: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -344,6 +392,15 @@ internal fun HostDetail(
                     textStyle = DetailPreviewText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
+                RedactedCover(
+                    locked = locked,
+                    seed = host.id,
+                    palette = palette,
+                    lineHeight = with(LocalDensity.current) { DetailPreviewText.lineHeight.toDp() },
+                    modifier = Modifier.matchParentSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    glyphInset = 14.dp,
+                )
             }
             // Under the preview, as on the cover display's card, rather than over its corner: a
             // pill there covered the session it was inviting back into.
@@ -356,7 +413,7 @@ internal fun HostDetail(
                 // Pressable on its own: outside the preview, nothing around it opens the session,
                 // unlike the cover display's card, which is pressed as a whole.
                 OpenHint(
-                    "Resume",
+                    if (locked) "Unlock" else "Resume",
                     modifier = Modifier
                         .offset(x = LimentyTextButtonInset)
                         .overhangVertically((LimentySpacing.TouchTarget - 24.dp) / 2)

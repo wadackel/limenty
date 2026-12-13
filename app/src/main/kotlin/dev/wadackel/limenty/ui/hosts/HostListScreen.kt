@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,10 +102,31 @@ fun HostListScreen(
      */
     selectedHostId: String?,
     onSelectHost: (String) -> Unit,
+    /**
+     * The app is locked: names, addresses and states stay, the previews are bars, and everything
+     * that is pressed goes through [ask] first.
+     */
+    locked: Boolean = false,
+    /**
+     * Runs the action now when the app is open, and after the device's authentication when it is
+     * locked. Every press on this screen that does something is wrapped in it, rather than the
+     * callers above checking, so that a control added here cannot be left reaching past the lock.
+     */
+    ask: (action: () -> Unit) -> Unit = { it() },
+    /** A host to bring into view, once: set when a cancelled unlock sends the app back from its terminal. */
+    revealHostId: String? = null,
+    onRevealed: () -> Unit = {},
 ) {
     var pendingDeletion by remember { mutableStateOf<HostProfile?>(null) }
     var menuFor by remember { mutableStateOf<HostProfile?>(null) }
     val connected = { host: HostProfile -> statusOf(host) == HostStatus.Connected }
+    val listState = rememberLazyListState()
+    LaunchedEffect(revealHostId, hosts) {
+        val target = revealHostId ?: return@LaunchedEffect
+        val index = hosts.indexOfFirst { it.id == target }
+        if (index >= 0) listState.scrollToItem(index)
+        onRevealed()
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -116,8 +139,9 @@ fun HostListScreen(
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.width(LIST_PANE_WIDTH).fillMaxHeight()) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        Header(margin = LimentySpacing.ScreenMarginWide, onOpenSettings = onOpenSettings)
+                        Header(margin = LimentySpacing.ScreenMarginWide, onOpenSettings = { ask(onOpenSettings) })
                         LazyColumn(
+                            state = listState,
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 120.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -127,15 +151,15 @@ fun HostListScreen(
                                     connected = connected(host),
                                     selected = host.id == selected?.id,
                                     mono = mono,
-                                    onClick = { onSelectHost(host.id) },
+                                    onClick = { ask { onSelectHost(host.id) } },
                                 )
                             }
-                            foundSection(found, mono, onAddFound)
+                            foundSection(found, mono) { service -> ask { onAddFound(service) } }
                         }
                     }
                     // Under the list it adds to, so the pane beside it holds only the selected host.
                     AddHostButton(
-                        onClick = onAdd,
+                        onClick = { ask(onAdd) },
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(start = LimentySpacing.ScreenMarginWide, bottom = 24.dp),
@@ -149,10 +173,11 @@ fun HostListScreen(
                         preview = previewOf(host),
                         palette = palette,
                         mono = mono,
-                        onOpen = { onConnect(host) },
-                        onEdit = { onEdit(host) },
-                        onDisconnect = { onDisconnect(host) },
-                        onDelete = { pendingDeletion = host },
+                        onOpen = { ask { onConnect(host) } },
+                        onEdit = { ask { onEdit(host) } },
+                        onDisconnect = { ask { onDisconnect(host) } },
+                        onDelete = { ask { pendingDeletion = host } },
+                        locked = locked,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -167,8 +192,9 @@ fun HostListScreen(
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
-                Header(margin = LimentySpacing.ScreenMargin, onOpenSettings = onOpenSettings)
+                Header(margin = LimentySpacing.ScreenMargin, onOpenSettings = { ask(onOpenSettings) })
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(
                         start = LimentySpacing.ScreenMargin,
                         end = LimentySpacing.ScreenMargin,
@@ -184,16 +210,17 @@ fun HostListScreen(
                             preview = previewOf(host),
                             palette = palette,
                             mono = mono,
-                            onOpen = { onConnect(host) },
-                            onMenu = { menuFor = host },
+                            onOpen = { ask { onConnect(host) } },
+                            onMenu = { ask { menuFor = host } },
+                            locked = locked,
                         )
                     }
-                    foundSection(found, mono, onAddFound)
+                    foundSection(found, mono) { service -> ask { onAddFound(service) } }
                 }
             }
             // A host with no entry is an empty list, not a special screen: the button is the one move.
             AddHostButton(
-                onClick = onAdd,
+                onClick = { ask(onAdd) },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = LimentySpacing.ScreenMargin, bottom = 48.dp),

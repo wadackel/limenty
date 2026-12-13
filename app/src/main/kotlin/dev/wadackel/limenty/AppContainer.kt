@@ -1,6 +1,9 @@
 package dev.wadackel.limenty
 
+import android.app.KeyguardManager
 import android.content.Context
+import dev.wadackel.limenty.core.common.log.LogTags
+import dev.wadackel.limenty.core.common.log.TermLog
 import dev.wadackel.limenty.core.session.ConnectionManager
 import dev.wadackel.limenty.core.session.SessionId
 import dev.wadackel.limenty.core.transport.SshTransport
@@ -9,6 +12,8 @@ import dev.wadackel.limenty.data.CredentialStore
 import dev.wadackel.limenty.data.HostRepository
 import dev.wadackel.limenty.data.LanDiscovery
 import dev.wadackel.limenty.data.TerminalSettings
+import dev.wadackel.limenty.lock.AppLock
+import dev.wadackel.limenty.lock.LockAfter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency wiring.
@@ -81,10 +87,34 @@ class AppContainer(context: Context) {
     val credentials = CredentialStore(applicationContext)
     val hosts = HostRepository(applicationContext, credentials, scope)
     val settings = TerminalSettings(applicationContext, scope)
+
+    /**
+     * Held here rather than by a screen: it has to outlive every one of them, and it is the one
+     * place that decides whether a password can be read or a session shown.
+     *
+     * The lock time is read from the loaded settings and falls back to the default until they have
+     * arrived, so that returning to the app never waits on the disk to decide whether it is locked.
+     */
+    val lock = AppLock(
+        credentials = credentials,
+        scope = scope,
+        lockAfterMillis = { (settings.values.value?.lockAfter ?: LockAfter.Default).millis },
+        deviceSecure = { applicationContext.getSystemService(KeyguardManager::class.java).isDeviceSecure },
+    )
     val knownHosts = AndroidKnownHostsStore(applicationContext)
     val lan = LanDiscovery(applicationContext, scope)
     val typefaces = dev.wadackel.limenty.terminal.TerminalTypefaces(applicationContext)
     val hostKeyPrompt = HostKeyPrompt()
+
+    init {
+        lock.start()
+        // Before anything reads: the old format and its key go, a key lost to a changed screen lock
+        // is noticed, and the hosts that owe an explanation are known by the time one is asked.
+        scope.launch(Dispatchers.IO) {
+            runCatching { credentials.reconcile() }
+                .onFailure { TermLog.logger(LogTags.STORAGE).e(it, "credential.reconcileFailed") }
+        }
+    }
 
     val connections = ConnectionManager(
         transportFactory = { session, _ -> SshTransport(hostKeyPrompt.forConnection(session.value), knownHosts) },

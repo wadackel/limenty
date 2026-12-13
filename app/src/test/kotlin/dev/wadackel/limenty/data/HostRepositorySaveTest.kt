@@ -37,7 +37,7 @@ class HostRepositorySaveTest {
         scope.cancel()
     }
 
-    private fun repository() = HostRepository(context, CredentialStore(context), scope)
+    private fun repository() = HostRepository(context, CredentialStore(context, deviceSecure = { true }), scope)
 
     /** The ids a freshly built repository finds on disk, once it has finished looking. */
     private suspend fun storedIds(): List<String> {
