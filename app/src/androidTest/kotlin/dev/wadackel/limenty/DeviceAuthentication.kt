@@ -43,16 +43,14 @@ class DeviceAuthentication : TestRule {
             if (!isSecure) {
                 // The CI image ships with the lock screen disabled, which refuses a credential.
                 shell("locksettings set-disabled false")
-                said = shell("sh -c 'locksettings set-pin $pin 2>&1; echo exit=\$?'")
+                said = shellWithErrors("locksettings set-pin $pin")
                 // The change can land a moment after the command returns.
                 repeat(20) { if (!isSecure) Thread.sleep(250) }
             }
             check(isSecure) {
-                "the emulator has no screen lock and one could not be set: locksettings said '${said.trim()}', " +
+                "the emulator has no screen lock and one could not be set: locksettings said '$said', " +
                     "get-disabled '${shell("locksettings get-disabled").trim()}', " +
-                    "setup '${shell("settings get secure user_setup_complete").trim()}', " +
-                    "verify '${shell("sh -c 'locksettings verify --old $pin 2>&1'").trim()}', " +
-                    "lock_settings '${shell("sh -c 'dumpsys lock_settings 2>&1 | head -12'").trim()}'"
+                    "verify '${shellWithErrors("locksettings verify --old $pin")}'"
             }
             shell("locksettings verify --old $pin")
         }
@@ -69,6 +67,15 @@ class DeviceAuthentication : TestRule {
             check(emulator) {
                 "refusing to change the screen lock of ${Build.MODEL}, which is not an emulator"
             }
+        }
+
+        /** Standard output and standard error of [command], for saying what a failure was. */
+        private fun shellWithErrors(command: String): String {
+            val streams = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRwe(command)
+            val out = ParcelFileDescriptor.AutoCloseInputStream(streams[0]).use { it.readBytes().toString(Charsets.UTF_8) }
+            val err = ParcelFileDescriptor.AutoCloseInputStream(streams[1]).use { it.readBytes().toString(Charsets.UTF_8) }
+            streams[2].close()
+            return "out=${out.trim()} err=${err.trim()}"
         }
 
         private fun shell(command: String): String {
