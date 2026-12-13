@@ -157,7 +157,7 @@ jobs:
           path: |
             ~/.config/.android/avd/gradle-managed
             /usr/local/lib/android/sdk/emulator
-            /usr/local/lib/android/sdk/system-images/android-36/aosp_atd/x86_64
+            /usr/local/lib/android/sdk/system-images/android-36/google_apis/x86_64
           key: emulator-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
 
       # The runner has /dev/kvm but only root may open it; without it the emulator falls back to
@@ -190,7 +190,7 @@ jobs:
           path: |
             ~/.config/.android/avd/gradle-managed
             /usr/local/lib/android/sdk/emulator
-            /usr/local/lib/android/sdk/system-images/android-36/aosp_atd/x86_64
+            /usr/local/lib/android/sdk/system-images/android-36/google_apis/x86_64
           key: ${{ steps.emulator-cache.outputs.cache-primary-key }}
 
       # On success too: the per-test times in the results are how a slow test gets found, and a

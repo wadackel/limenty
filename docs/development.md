@@ -85,7 +85,7 @@ tools/app itest -Pandroid.testInstrumentationRunnerArguments.class=dev.wadackel.
 
 CI runs the whole suite as well, on every pull request and push to `main`, in the
 `instrumentation` job beside `check`. It boots a Gradle-managed emulator (`ci` in
-`app/build.gradle.kts`, the same `7.6in Foldable` profile as `tools/emu create`, on an ATD image),
+`app/build.gradle.kts`, the same `7.6in Foldable` profile as `tools/emu create`, on a Google APIs image, which unlike an ATD image has a lock screen to set a PIN on),
 starts `tools/sshd` so `SshOnAndroidTest` connects rather than skips, and keeps the reports when it
 fails. It takes about three minutes, so `tools/app itest` on one class is still the faster loop.
 
