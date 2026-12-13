@@ -78,6 +78,10 @@ phone's screen turns off. A device with no secure screen lock is never locked.
   redacted bars (the same bars for a host every time, derived from its id, never from the session).
   The preview content is not read while locked. The terminal composes neither its view nor its key
   bar, so nothing typed can reach the session, and the keyboard is closed.
+- Settings, the host form and the editors that are open when the app locks stay where they are, and
+  take no input until it is unlocked: a cover takes every touch, they are removed from the screen
+  reader and from keyboard focus (also while they slide out after a cancel), and the dialogs and
+  sheets they raise, which are windows of their own, draw nothing while locked.
 - Every press asks to unlock first. The prompt is the platform's `BiometricPrompt` (strong biometric
   or the screen lock credential, no `CryptoObject`), so it works with whatever the device offers.
   Cancelling it leaves the app as it was.
@@ -204,7 +208,7 @@ type into the user's shell.
 **Clipboard.** OSC 52 lets the remote copy text to the device clipboard, which is how nvim and
 tmux yank across SSH. Only writes are honoured: a request to read the clipboard back is dropped,
 since answering it would hand whatever the user last copied to the far end. A write is applied
-only while the terminal screen is resumed and is never replayed later, so a session left running in
+only while the terminal screen is resumed and the app is unlocked, and is never replayed later, so a session left running in
 the background cannot replace the clipboard while the user is in another app. Split screen is the
 exception: both apps stay resumed there, so a remote can still write while the other one is in use.
 The cost is the one kitty, WezTerm and Alacritty accept by default and xterm does not: printing a
