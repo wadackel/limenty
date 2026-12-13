@@ -104,15 +104,18 @@ class LockedAppTest {
     @Test
     fun `a screen sliding out after Back under the lock cannot be pressed or read`() {
         openSecuritySettings()
+        val choice = compose.onNodeWithText("1 hour").fetchSemanticsNode().boundsInRoot.center
         lockUnderneath()
         val before = lockAfter()
         compose.mainClock.autoAdvance = false
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         var reachable = 0
-        repeat(12) {
+        repeat(12) { frame ->
             compose.mainClock.advanceTimeByFrame()
             reachable += compose.onAllNodesWithText("1 hour").fetchSemanticsNodes().size
+            // The screen is still moving out over the middle of the window: a touch on where it was.
+            if (frame == 3) compose.onRoot().performTouchInput { click(choice) }
         }
 
         assertThat(reachable).isEqualTo(0)
