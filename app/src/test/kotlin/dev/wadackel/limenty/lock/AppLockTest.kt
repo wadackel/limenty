@@ -92,6 +92,26 @@ class AppLockTest {
     }
 
     @Test
+    fun `a lock that lands while the unlock waits for the store leaves no passwords held`() {
+        lock.start()
+        hold = true
+        val busy = Thread { store.reconcile() }.apply { start() }
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue()
+
+        lock.requestUnlock()
+        // The unlock is on another thread by now, waiting for the store the reconcile holds.
+        Thread.sleep(300)
+        lock.onScreenOff()
+        release.countDown()
+        busy.join(5_000)
+        Thread.sleep(300)
+        settle()
+
+        assertThat(lock.locked.value).isTrue()
+        assertThat(store.isOpen).isFalse()
+    }
+
+    @Test
     fun `leaving while the store is being opened still locks the app after the chosen time`() {
         unlockInFlight()
 
