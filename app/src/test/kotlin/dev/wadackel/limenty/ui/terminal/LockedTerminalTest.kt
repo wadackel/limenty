@@ -1,5 +1,6 @@
 package dev.wadackel.limenty.ui.terminal
 
+import android.content.ClipboardManager
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -32,8 +33,9 @@ class LockedTerminalTest {
     private var locked by mutableStateOf(true)
     private var left = 0
 
+    private val session = offlineSession()
+
     private fun show(awaiting: Boolean = false) {
-        val session = offlineSession()
         compose.setContent {
             LimentyTheme {
                 TerminalScreen(
@@ -116,5 +118,35 @@ class LockedTerminalTest {
         compose.waitForIdle()
 
         assertThat(left).isEqualTo(1)
+    }
+
+    private fun clipboardText(): String? {
+        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+        return clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+    }
+
+    // "SESSION-SECRET" in base64.
+    private val osc52 = "\u001b]52;c;U0VTU0lPTi1TRUNSRVQ=\u0007"
+
+    @Test
+    fun `a remote asking for the clipboard is refused while the terminal is locked`() {
+        show()
+
+        session.emulator.write(osc52)
+        compose.waitForIdle()
+
+        assertThat(clipboardText()).isNull()
+    }
+
+    @Test
+    fun `a remote asking for the clipboard is heard once the terminal is unlocked`() {
+        locked = false
+        show()
+        compose.waitForIdle()
+
+        session.emulator.write(osc52)
+        compose.waitUntil(timeoutMillis = 5_000) { clipboardText() != null }
+
+        assertThat(clipboardText()).isEqualTo("SESSION-SECRET")
     }
 }

@@ -66,6 +66,11 @@ class CredentialStore(
     @Volatile
     private var unlocked: Map<String, StoredPassword>? = null
 
+    // Guards [unlocked] and [generation] on their own, so that [lock] never waits for the key: it is
+    // called on the main thread by the screen going off, and the key is being used under [lock].
+    private val held = Any()
+    private var generation = 0
+
     private val _lostHosts = MutableStateFlow<Set<String>>(emptySet())
 
     /**
@@ -87,11 +92,13 @@ class CredentialStore(
      */
     fun reconcile(createKey: Boolean = true): Unit = synchronized(lock) {
         migrateOnce()
+        // Before the lost check, which adds to the marks: reading them afterwards would replace what
+        // this process has not seen yet with what it has just written.
+        if (_lostHosts.value.isEmpty()) _lostHosts.value = bookkeeping.getStringSet(LOST_HOSTS, emptySet()).orEmpty().toSet()
         val secure = deviceSecure()
         val stored = storedHosts()
         if (stored.isNotEmpty()) lostCause(secure)?.let { discardLost(stored, it) }
         if (createKey && secure && !keyExists()) generateKey()
-        if (_lostHosts.value.isEmpty()) _lostHosts.value = bookkeeping.getStringSet(LOST_HOSTS, emptySet()).orEmpty().toSet()
     }
 
     /**
@@ -110,7 +117,7 @@ class CredentialStore(
             // nothing, which is the same silence this call is here to end.
             val written = preferences.edit().putString(hostId, encoded).commit()
             check(written) { "the credential store rejected the write" }
-            unlocked = unlocked?.plus(hostId to StoredPassword.Present(password))
+            changeHeld { it?.plus(hostId to StoredPassword.Present(password)) }
             clearLostMark(hostId)
         }
         log.i("credential.saved", "hostId" to hostId)
@@ -146,10 +153,10 @@ class CredentialStore(
      * authentication.
      */
     fun unlock(): UnlockResult = synchronized(lock) {
+        val startedAt = synchronized(held) { generation }
         reconcile()
         if (!deviceSecure()) {
-            unlocked = emptyMap()
-            return UnlockResult.NoScreenLock
+            return if (publish(startedAt, emptyMap())) UnlockResult.NoScreenLock else UnlockResult.Relocked
         }
         try {
             val probe = ByteArray(PROBE_BYTES).also(SecureRandom()::nextBytes)
@@ -165,14 +172,34 @@ class CredentialStore(
             return UnlockResult.Failed
         }
         val opened = HashMap<String, StoredPassword>()
-        storedHosts().forEach { hostId -> opened[hostId] = open(hostId) }
-        unlocked = opened
+        try {
+            storedHosts().forEach { hostId -> opened[hostId] = open(hostId) }
+        } catch (_: UserNotAuthenticatedException) {
+            // The window ended between the probe and the last password: not Unreadable, which would
+            // ask for a password that is kept.
+            return UnlockResult.NeedsAuthentication
+        }
+        if (!publish(startedAt, opened)) return UnlockResult.Relocked
         UnlockResult.Opened(opened.size)
     }
 
     /** Drops the passwords the last unlock opened. The ciphertexts stay where they are. */
     fun lock() {
-        unlocked = null
+        synchronized(held) {
+            generation += 1
+            unlocked = null
+        }
+    }
+
+    private inline fun changeHeld(change: (Map<String, StoredPassword>?) -> Map<String, StoredPassword>?) {
+        synchronized(held) { unlocked = change(unlocked) }
+    }
+
+    /** Publishes what an unlock opened, unless the store was locked while it was being opened. */
+    private fun publish(startedAt: Int, opened: Map<String, StoredPassword>): Boolean = synchronized(held) {
+        if (generation != startedAt) return@synchronized false
+        unlocked = opened
+        true
     }
 
     /**
@@ -187,7 +214,7 @@ class CredentialStore(
             // Committed rather than applied, as in [save]: a save that goes on to write a new
             // destination must know the old password is gone before it does.
             check(preferences.edit().remove(hostId).commit()) { "the credential store rejected the removal" }
-            unlocked = unlocked?.minus(hostId)
+            changeHeld { it?.minus(hostId) }
             clearLostMark(hostId)
         }
         log.i("credential.forgotten", "hostId" to hostId)
@@ -235,7 +262,7 @@ class CredentialStore(
         _lostHosts.value = marked
         // What the unlock opened is gone with the ciphertexts, but whether the app is unlocked is not
         // this store's to change: an unlocked app with nothing kept is a state, a locked one is not.
-        unlocked = unlocked?.let { emptyMap() }
+        changeHeld { held -> held?.let { emptyMap() } }
         log.w("credential.lost", "count" to hosts.size, "cause" to cause)
     }
 
@@ -246,7 +273,12 @@ class CredentialStore(
      */
     private fun lostCause(secure: Boolean): String? {
         if (!secure) return "noScreenLock"
-        if (!keyExists()) return "keyAbsent"
+        // Asked twice: the Keystore answers "no such key" for some transient errors as well, and what
+        // follows from a wrong "absent" is every kept password deleted.
+        if (!keyExists()) {
+            Thread.sleep(ABSENT_RECHECK_MILLIS)
+            if (!keyExists()) return "keyAbsent"
+        }
         return try {
             // Initialising is enough to learn the key was invalidated, and it does not need the
             // user to have authenticated: that is a different exception, and not a loss.
@@ -272,6 +304,9 @@ class CredentialStore(
             StoredPassword.Present(String(unwrap(encoded), Charsets.UTF_8))
         }
     } catch (failure: Exception) {
+        if (failure is UserNotAuthenticatedException || failure.cause is UserNotAuthenticatedException) {
+            throw UserNotAuthenticatedException()
+        }
         log.w(failure, "credential.loadFailed", "hostId" to hostId)
         StoredPassword.Unreadable
     }
@@ -384,6 +419,7 @@ class CredentialStore(
         private const val IV_LENGTH = 12
         private const val TAG_LENGTH_BITS = 128
         private const val PROBE_BYTES = 16
+        private const val ABSENT_RECHECK_MILLIS = 150L
 
         // The same parameters on both sides. The Keystore's OAEP takes SHA-1 for the mask function
         // before Android 14, and a mismatch decrypts to a padding error, which would read as a
@@ -396,6 +432,9 @@ class CredentialStore(
 sealed interface UnlockResult {
     /** The device had authenticated inside the key's window; [count] stored passwords were opened. */
     data class Opened(val count: Int) : UnlockResult
+
+    /** The app was locked again while the key was being opened, so nothing was opened. */
+    data object Relocked : UnlockResult
 
     /** Nothing can be locked on a device with no secure screen lock, and nothing is kept there. */
     data object NoScreenLock : UnlockResult

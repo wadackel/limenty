@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -60,6 +62,7 @@ import dev.wadackel.limenty.log.AppLogging
 import dev.wadackel.limenty.service.SessionKeepAliveService
 import dev.wadackel.limenty.ui.about.AboutSection
 import dev.wadackel.limenty.ui.about.BuildInfo
+import dev.wadackel.limenty.ui.components.InputCover
 import dev.wadackel.limenty.ui.hosts.HostFormScreen
 import dev.wadackel.limenty.ui.hosts.HostListScreen
 import dev.wadackel.limenty.ui.hosts.HostStatus
@@ -304,9 +307,10 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                     // asked: unlocking decides again with what the unlock opened, and a cancel
                     // closes the session that was only opened for this.
                     PasswordChoice.Locked -> {
-                        if (afterUnlock) {
+                        if (afterUnlock && !container.lock.locked.value) {
                             // Unlocked, and the store still says locked: asking is the only way on that
-                            // dials nothing, and looping would never end.
+                            // dials nothing, and looping would never end. Locked again is a different
+                            // thing, and unlocking is the answer to it.
                             log.w("password.ask", "host" to host.displayName, "reason" to "locked")
                             if (container.connections.session(session.id) != null) container.awaitPassword(session.id)
                             return@launch
@@ -456,7 +460,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                 }
             }
             destination = Destination.Hosts
-        })
+        }, automatic = true)
     }
 
     BackHandler(
@@ -712,6 +716,19 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+
+    // Settings, the forms and the editors keep what they hold when the app locks, and the sheet is not
+    // up yet — or was taken away by the system — for a moment after. Until the app is unlocked they
+    // take no input, which a cover over them says by consuming every touch.
+    if (locked && destination !is Destination.Hosts && destination !is Destination.Terminal) {
+        val focus = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(Unit) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+        InputCover()
     }
 
     // A prompt outlives its connection when the handshake ends underneath it — a timeout, the

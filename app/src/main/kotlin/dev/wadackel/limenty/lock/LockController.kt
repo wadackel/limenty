@@ -43,6 +43,15 @@ class LockController(
     /** Counts every return to the foreground, so a screen can ask again once per return and not more. */
     val foregrounds: StateFlow<Int> = _foregrounds.asStateFlow()
 
+    /**
+     * Counts every time the app is locked, including when it already was. An unlock that began under
+     * one count and lands under another was overtaken by a lock — the screen going off while the key
+     * was being opened — and is refused, since the lock is the later fact.
+     */
+    @Volatile
+    var epoch: Int = 0
+        private set
+
     private var secure = false
     private var leftAt: Long? = null
     private var timer: Job? = null
@@ -74,16 +83,22 @@ class LockController(
     @Synchronized
     fun onBackground() {
         if (promptsOpen > 0) return
-        leftAt = clock()
+        val left = clock()
+        leftAt = left
         if (!secure || _locked.value) return
-        val after = lockAfterMillis()
-        if (after <= 0) {
+        lockAfterLeaving(left)
+    }
+
+    /** Locks now when [left] is further back than the chosen time, and otherwise when it will be. */
+    private fun lockAfterLeaving(left: Long) {
+        val remaining = lockAfterMillis() - (clock() - left)
+        if (remaining <= 0) {
             lock(LockReason.Background)
             return
         }
         timer?.cancel()
         timer = scope.launch {
-            delay(after)
+            delay(remaining)
             synchronized(this@LockController) { lock(LockReason.Background) }
         }
     }
@@ -94,11 +109,20 @@ class LockController(
         if (secure) lock(LockReason.ScreenOff)
     }
 
-    /** The user authenticated. */
+    /**
+     * The user authenticated; [since] is the [epoch] read before the key was opened. Says whether the
+     * app is now unlocked: not when a lock came in between.
+     *
+     * An unlock that lands after the app was left is a return that never happened, so the time away
+     * is kept and counted from when the app was left, not from now.
+     */
     @Synchronized
-    fun unlock() {
-        leftAt = null
+    fun unlock(since: Int = epoch): Boolean {
+        if (since != epoch) return false
         _locked.value = false
+        val left = leftAt
+        if (left != null && secure) lockAfterLeaving(left)
+        return !_locked.value
     }
 
     /** The authentication sheet is up, so the stops and starts around it are not the app being left. */
@@ -130,6 +154,7 @@ class LockController(
     }
 
     private fun lock(reason: LockReason) {
+        epoch += 1
         timer?.cancel()
         timer = null
         if (_locked.value) return

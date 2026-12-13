@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import dev.wadackel.limenty.core.terminal.TerminalPalette
 import dev.wadackel.limenty.data.HostProfile
+import dev.wadackel.limenty.offlineSession
 import dev.wadackel.limenty.ui.theme.LimentyTheme
 import org.junit.Rule
 import org.junit.Test
@@ -128,6 +129,19 @@ class LockedHostListTest {
     }
 
     @Test
+    fun `the locked preview of a session carries no line and no title of what it printed`() {
+        val session = offlineSession()
+        session.emulator.write("\u001b]0;$windowTitle\u0007$secret\r\n")
+        var preview: SessionPreview? = null
+        rule.setContent { preview = rememberLockedPreview(session) }
+        rule.waitForIdle()
+
+        assertThat(preview!!.lines).isEmpty()
+        assertThat(preview!!.meta).doesNotContain("vim")
+        assertThat(preview!!.meta).doesNotContain("SECRET")
+    }
+
+    @Test
     fun `a locked card is read out as locked, with how long it has been connected`() {
         show(width = 411, height = 841)
 
@@ -210,6 +224,53 @@ class LockedHostListTest {
         assertThat(added).isEqualTo(0)
         assertThat(openedSettings).isEqualTo(0)
         rule.onNodeWithText("Delete").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a menu left open when the app locks is closed, and its Edit would ask anyway`() {
+        locked = false
+        show(width = 411, height = 841)
+        rule.onNodeWithContentDescription("More for MacBook Air").performClick()
+        rule.onNodeWithText("Edit").assertExists()
+
+        locked = true
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Edit").assertDoesNotExist()
+        assertThat(edited).isEmpty()
+    }
+
+    /**
+     * Opens the menu by running what pressing `···` asked for, with the app still locked: the gate
+     * on the menu's own buttons is then the only thing between them and the host.
+     */
+    private fun openMenuWhileLocked() {
+        rule.onNodeWithContentDescription("More for MacBook Air").performClick()
+        waiting.removeAt(0)()
+        rule.waitForIdle()
+        waiting.clear()
+    }
+
+    @Test
+    fun `Edit in a host's menu asks first`() {
+        show(width = 411, height = 841)
+        openMenuWhileLocked()
+
+        rule.onNodeWithText("Edit").performClick()
+
+        assertThat(edited).isEmpty()
+        assertThat(waiting).hasSize(1)
+    }
+
+    @Test
+    fun `Disconnect in a host's menu asks first`() {
+        show(width = 411, height = 841)
+        openMenuWhileLocked()
+
+        rule.onNodeWithText("Disconnect").performClick()
+
+        assertThat(disconnected).isEmpty()
+        assertThat(waiting).hasSize(1)
     }
 
     @Test
