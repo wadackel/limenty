@@ -16,24 +16,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.wadackel.limenty.core.transport.TransportError
 import dev.wadackel.limenty.ui.components.LimentyDialogActions
 import dev.wadackel.limenty.ui.components.LimentyDialogMargin
 import dev.wadackel.limenty.ui.components.LimentyDialogSurface
-import dev.wadackel.limenty.ui.components.LimentyField
 import dev.wadackel.limenty.ui.components.LimentyPrimaryButton
 import dev.wadackel.limenty.ui.components.LimentyTextButton
+import dev.wadackel.limenty.ui.components.PasswordField
 import dev.wadackel.limenty.ui.theme.LimentyColors
 import dev.wadackel.limenty.ui.theme.LimentyShapes
 import dev.wadackel.limenty.ui.theme.LimentySpacing
@@ -97,33 +103,51 @@ fun DisconnectedOverlay(hostName: String, onReconnect: () -> Unit, onBack: () ->
     }
 }
 
+/**
+ * The one place a password is typed.
+ *
+ * [rejected] is a password the server refused, which keeps this prompt and adds the line saying so;
+ * without it the prompt is a first question, asked before anything has been dialled.
+ */
 @Composable
-fun AuthenticationRetryOverlay(
-    hostName: String,
+fun PasswordPromptOverlay(
+    account: String,
+    keepsPassword: Boolean,
+    rejected: Boolean,
     password: String,
     onPasswordChange: (String) -> Unit,
-    onRetry: () -> Unit,
+    onConnect: () -> Unit,
     onBack: () -> Unit,
 ) {
-    Overlay("Authentication failed") {
-        Host(hostName)
-        LimentyField(
-            label = "Password",
+    var revealed by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // The terminal behind asks for focus when it is created, so the request is made from an effect,
+    // after that, and the keyboard is raised with it: a focused field alone does not show one.
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    Overlay("Password") {
+        Host(account)
+        // Above the field rather than in its error slot, which draws under it: the line is about
+        // the attempt that just failed, and reads as the first thing the dialog says.
+        if (rejected) {
+            Text("That password did not work.", style = LimentyText.Secondary, color = LimentyColors.Danger)
+        }
+        PasswordField(
             value = password,
+            revealed = revealed,
             onValueChange = onPasswordChange,
-            // Never learned and never suggested: this is the one field in the app whose contents
-            // are a secret, and an IME that remembers it would carry it out of the app.
-            keyboardOptions = KeyboardOptions(
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Go,
-            ),
-            keyboardActions = KeyboardActions(onGo = { onRetry() }),
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation('•'),
+            onToggleReveal = { revealed = !revealed },
+            modifier = Modifier.focusRequester(focus),
+            imeAction = ImeAction.Go,
+            keyboardActions = KeyboardActions(onGo = { if (password.isNotEmpty()) onConnect() }),
         )
+        Note(if (keepsPassword) "Kept on this device once it signs in." else "Not kept. This host asks every time.")
         LimentyDialogActions {
             LimentyTextButton("Back", onBack, color = LimentyColors.Text2)
-            LimentyPrimaryButton("Retry", onRetry, enabled = password.isNotEmpty())
+            LimentyPrimaryButton("Connect", onConnect, enabled = password.isNotEmpty())
         }
     }
 }

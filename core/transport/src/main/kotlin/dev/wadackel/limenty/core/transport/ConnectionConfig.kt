@@ -25,6 +25,13 @@ data class ConnectionConfig(
      */
     val address: String? = host,
 ) {
+    init {
+        // Every login is a failed attempt on the server, and an empty password cannot succeed. A
+        // path that reaches here without one has skipped the question it should have asked, and
+        // failing here names that rather than sending the attempt.
+        require(password.isNotEmpty()) { "a connection is never configured with an empty password" }
+    }
+
     override fun toString(): String = "ConnectionConfig(host=$host, address=$address, port=$port, username=$username, password=<redacted>, " +
         "size=${initialColumns}x$initialRows, term=$terminalType)"
 

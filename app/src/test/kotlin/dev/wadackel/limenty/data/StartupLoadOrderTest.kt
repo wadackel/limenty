@@ -103,11 +103,11 @@ class StartupLoadOrderTest {
     @Test
     fun `a save issued before the first load completes keeps the hosts already on disk`() = runBlocking<Unit> {
         HostRepository(context, CredentialStore(context), scope)
-            .upsert(host("h1", "First"), password = null)
+            .upsert(host("h1", "First"))
 
         val (hosts, release) = parkedRepository()
 
-        val save = async(Dispatchers.IO) { hosts.upsert(host("h2", "Second"), password = null) }
+        val save = async(Dispatchers.IO) { hosts.upsert(host("h2", "Second")) }
         assertThat(withTimeoutOrNull(500) { save.await() }).isNull()
 
         release.countDown()
@@ -118,8 +118,8 @@ class StartupLoadOrderTest {
     @Test
     fun `a delete issued before the first load completes removes only what it names`() = runBlocking<Unit> {
         val seeding = HostRepository(context, CredentialStore(context), scope)
-        seeding.upsert(host("h1", "First"), password = null)
-        seeding.upsert(host("h2", "Second"), password = null)
+        seeding.upsert(host("h1", "First"))
+        seeding.upsert(host("h2", "Second"))
 
         val (hosts, release) = parkedRepository()
 

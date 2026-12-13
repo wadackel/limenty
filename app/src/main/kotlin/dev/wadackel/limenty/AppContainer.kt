@@ -2,6 +2,7 @@ package dev.wadackel.limenty
 
 import android.content.Context
 import dev.wadackel.limenty.core.session.ConnectionManager
+import dev.wadackel.limenty.core.session.SessionId
 import dev.wadackel.limenty.core.transport.SshTransport
 import dev.wadackel.limenty.data.AndroidKnownHostsStore
 import dev.wadackel.limenty.data.CredentialStore
@@ -14,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Manual dependency wiring.
@@ -54,6 +56,26 @@ class AppContainer(context: Context) {
 
     fun dismissNotice() {
         _notice.value = null
+    }
+
+    private val _awaitingPassword = MutableStateFlow<Set<SessionId>>(emptySet())
+
+    /**
+     * The sessions that were never dialled because a password has to be typed first.
+     *
+     * Such a session is still Idle, which is also what one about to connect looks like, so the
+     * state alone cannot tell the screen to draw the question and not the progress. It lives here
+     * rather than in the screen because a fold or a rotation recreates the activity, and a session
+     * left Idle with no record of why would sit behind the connecting overlay for good.
+     */
+    val awaitingPassword: StateFlow<Set<SessionId>> = _awaitingPassword.asStateFlow()
+
+    fun awaitPassword(id: SessionId) {
+        _awaitingPassword.update { it + id }
+    }
+
+    fun stopAwaitingPassword(id: SessionId) {
+        _awaitingPassword.update { it - id }
     }
 
     val credentials = CredentialStore(applicationContext)

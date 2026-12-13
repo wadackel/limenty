@@ -86,7 +86,9 @@ under that name.
 
 ### Careful by default
 
-- Passwords are encrypted with AES-GCM under a key held in the Android Keystore.
+- Passwords are encrypted with AES-GCM under a key held in the Android Keystore. One is typed
+  when you connect and kept only once it has signed in, or not at all if a host asks every time;
+  nothing in the app shows a stored password.
 - An unknown host key shows its `SHA256` fingerprint before you trust it. A changed key refuses
   to connect, with no "trust anyway".
 - The remote can write to the clipboard but never read it, and only while Limenty is in front.

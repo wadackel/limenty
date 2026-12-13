@@ -40,20 +40,22 @@ class CredentialStoreTest {
     fun aSavedPasswordComesBackIntact() {
         store.save("host-a", "correct horse battery staple")
 
-        assertThat(store.load("host-a")).isEqualTo("correct horse battery staple")
+        assertThat(store.load("host-a")).isEqualTo(StoredPassword.Present("correct horse battery staple"))
     }
 
     @Test
-    fun nothingIsReturnedForAHostThatWasNeverSaved() {
-        assertThat(store.load("host-b")).isNull()
+    fun aHostThatWasNeverSavedIsAbsentRatherThanUnreadable() {
+        assertThat(store.load("host-b")).isEqualTo(StoredPassword.Absent)
+        assertThat(store.isStored("host-b")).isFalse()
     }
 
     @Test
     fun forgettingRemovesIt() {
         store.save("host-a", "secret")
-        store.forget("host-a")
+        assertThat(store.forget("host-a").isSuccess).isTrue()
 
-        assertThat(store.load("host-a")).isNull()
+        assertThat(store.load("host-a")).isEqualTo(StoredPassword.Absent)
+        assertThat(store.isStored("host-a")).isFalse()
     }
 
     @Test
@@ -76,8 +78,8 @@ class CredentialStoreTest {
         store.save("host-b", "shared")
 
         assertThat(stored("host-a")).isNotEqualTo(stored("host-b"))
-        assertThat(store.load("host-a")).isEqualTo("shared")
-        assertThat(store.load("host-b")).isEqualTo("shared")
+        assertThat(store.load("host-a")).isEqualTo(StoredPassword.Present("shared"))
+        assertThat(store.load("host-b")).isEqualTo(StoredPassword.Present("shared"))
     }
 
     @Test
@@ -85,8 +87,8 @@ class CredentialStoreTest {
         store.save("host-a", "alpha")
         store.save("host-b", "beta")
 
-        assertThat(store.load("host-a")).isEqualTo("alpha")
-        assertThat(store.load("host-b")).isEqualTo("beta")
+        assertThat(store.load("host-a")).isEqualTo(StoredPassword.Present("alpha"))
+        assertThat(store.load("host-b")).isEqualTo(StoredPassword.Present("beta"))
     }
 
     @Test
@@ -99,21 +101,26 @@ class CredentialStoreTest {
             .putString("host-a", Base64.encodeToString(payload, Base64.NO_WRAP))
             .apply()
 
-        // The GCM tag fails; a failed decrypt must not become a wrong password on the wire.
-        assertThat(store.load("host-a")).isNull()
+        // The GCM tag fails; a failed decrypt must not become a wrong password on the wire, and
+        // must not read as "nothing is kept" either: the first is asked about, the second is not.
+        assertThat(store.load("host-a")).isEqualTo(StoredPassword.Unreadable)
+        assertThat(store.isStored("host-a")).isTrue()
     }
 
     @Test
     fun aPasswordOfNonAsciiCharactersSurvives() {
         store.save("host-c", "パスワード🔐ß")
 
-        assertThat(store.load("host-c")).isEqualTo("パスワード🔐ß")
+        assertThat(store.load("host-c")).isEqualTo(StoredPassword.Present("パスワード🔐ß"))
     }
 
     @Test
-    fun anEmptyPasswordIsDistinctFromNoPassword() {
-        store.save("host-c", "")
+    fun aPayloadTooShortToHoldAnIvIsUnreadableNotAbsent() {
+        context.getSharedPreferences("limenty-credentials", Context.MODE_PRIVATE)
+            .edit()
+            .putString("host-c", Base64.encodeToString(ByteArray(4), Base64.NO_WRAP))
+            .commit()
 
-        assertThat(store.load("host-c")).isEqualTo("")
+        assertThat(store.load("host-c")).isEqualTo(StoredPassword.Unreadable)
     }
 }

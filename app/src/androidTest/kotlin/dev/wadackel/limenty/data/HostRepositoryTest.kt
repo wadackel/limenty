@@ -53,7 +53,7 @@ class HostRepositoryTest {
     @Test
     fun aHostIsRememberedAcrossRestarts() {
         runBlocking {
-            newRepository().upsert(profile("alpha"), password = null)
+            newRepository().upsert(profile("alpha"))
 
             // A fresh instance is what the next process launch sees.
             assertThat(storedHosts().map { it.name }).containsExactly("alpha")
@@ -64,8 +64,8 @@ class HostRepositoryTest {
     fun editingReplacesRatherThanDuplicates() {
         runBlocking {
             val repository = newRepository()
-            repository.upsert(profile("alpha"), password = null)
-            repository.upsert(profile("alpha").copy(hostname = "moved.example", port = 2222), password = null)
+            repository.upsert(profile("alpha"))
+            repository.upsert(profile("alpha").copy(hostname = "moved.example", port = 2222))
 
             val hosts = storedHosts()
             assertThat(hosts).hasSize(1)
@@ -78,35 +78,51 @@ class HostRepositoryTest {
     fun deletingRemovesTheHostAndItsPassword() {
         runBlocking {
             val repository = newRepository()
-            repository.upsert(profile("alpha"), password = "secret")
-            assertThat(repository.passwordFor("alpha")).isEqualTo("secret")
+            repository.upsert(profile("alpha"))
+            repository.keepPassword(profile("alpha"), "secret")
+            assertThat(repository.passwordFor("alpha")).isEqualTo(StoredPassword.Present("secret"))
 
             repository.delete("alpha")
 
             assertThat(storedHosts()).isEmpty()
-            assertThat(CredentialStore(context).load("alpha")).isNull()
+            assertThat(CredentialStore(context).load("alpha")).isEqualTo(StoredPassword.Absent)
         }
     }
 
     @Test
     fun theStoredFileNeverHoldsThePassword() {
         runBlocking {
-            newRepository().upsert(profile("alpha"), password = "plaintext-secret")
+            val repository = newRepository()
+            repository.upsert(profile("alpha"))
+            repository.keepPassword(profile("alpha"), "plaintext-secret")
 
             assertThat(file.readText()).doesNotContain("plaintext-secret")
         }
     }
 
     @Test
-    fun aPasswordCanBeChangedWithoutTouchingTheHost() {
+    fun aPasswordThatSignedInReplacesTheOneKeptBefore() {
         runBlocking {
             val repository = newRepository()
-            repository.upsert(profile("alpha"), password = "first")
+            repository.upsert(profile("alpha"))
+            repository.keepPassword(profile("alpha"), "first")
 
-            repository.updatePassword("alpha", "second")
+            repository.keepPassword(profile("alpha"), "second")
 
-            assertThat(repository.passwordFor("alpha")).isEqualTo("second")
+            assertThat(repository.passwordFor("alpha")).isEqualTo(StoredPassword.Present("second"))
             assertThat(repository.host("alpha")?.hostname).isEqualTo("alpha.example")
+        }
+    }
+
+    @Test
+    fun aHostThatAsksEveryTimeNeverGainsAPassword() {
+        runBlocking {
+            val repository = newRepository()
+            repository.upsert(profile("alpha").copy(keepsPassword = false))
+
+            repository.keepPassword(profile("alpha"), "typed")
+
+            assertThat(repository.passwordFor("alpha")).isEqualTo(StoredPassword.Absent)
         }
     }
 
@@ -114,13 +130,15 @@ class HostRepositoryTest {
     fun severalHostsKeepTheirOwnDetails() {
         runBlocking {
             val repository = newRepository()
-            repository.upsert(profile("alpha"), password = "a")
-            repository.upsert(profile("beta"), password = "b")
+            repository.upsert(profile("alpha"))
+            repository.upsert(profile("beta"))
+            repository.keepPassword(profile("alpha"), "a")
+            repository.keepPassword(profile("beta"), "b")
 
             val reloaded = newRepository().also { it.awaitLoaded() }
             assertThat(reloaded.hosts.value.orEmpty().map { it.name }).containsExactly("alpha", "beta")
-            assertThat(reloaded.passwordFor("alpha")).isEqualTo("a")
-            assertThat(reloaded.passwordFor("beta")).isEqualTo("b")
+            assertThat(reloaded.passwordFor("alpha")).isEqualTo(StoredPassword.Present("a"))
+            assertThat(reloaded.passwordFor("beta")).isEqualTo(StoredPassword.Present("b"))
         }
     }
 
@@ -134,14 +152,42 @@ class HostRepositoryTest {
     }
 
     @Test
-    fun upsertingWithoutAPasswordKeepsTheOneAlreadyStored() {
+    fun renamingAHostKeepsItsPassword() {
         runBlocking {
             val repository = newRepository()
-            repository.upsert(profile("alpha"), password = "keep me")
+            repository.upsert(profile("alpha"))
+            repository.keepPassword(profile("alpha"), "keep me")
 
-            repository.upsert(profile("alpha").copy(username = "renamed"), password = null)
+            repository.upsert(profile("alpha").copy(name = "renamed"))
 
-            assertThat(repository.passwordFor("alpha")).isEqualTo("keep me")
+            assertThat(repository.passwordFor("alpha")).isEqualTo(StoredPassword.Present("keep me"))
+        }
+    }
+
+    @Test
+    fun movingAHostForgetsItsPassword() {
+        runBlocking {
+            val repository = newRepository()
+            repository.upsert(profile("alpha"))
+            repository.keepPassword(profile("alpha"), "forget me")
+
+            repository.upsert(profile("alpha").copy(username = "someone-else"))
+
+            assertThat(repository.passwordFor("alpha")).isEqualTo(StoredPassword.Absent)
+        }
+    }
+
+    @Test
+    fun forgettingOnSaveRemovesThePasswordAndKeepsTheHost() {
+        runBlocking {
+            val repository = newRepository()
+            repository.upsert(profile("alpha"))
+            repository.keepPassword(profile("alpha"), "forget me")
+
+            repository.upsert(profile("alpha"), forgetPassword = true)
+
+            assertThat(repository.passwordFor("alpha")).isEqualTo(StoredPassword.Absent)
+            assertThat(repository.host("alpha")).isNotNull()
         }
     }
 }

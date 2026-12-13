@@ -2,10 +2,14 @@ package dev.wadackel.limenty.ui
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,7 +46,10 @@ import dev.wadackel.limenty.ui.hosts.SessionPreview
 import dev.wadackel.limenty.ui.settings.KeyBarSettingsScreen
 import dev.wadackel.limenty.ui.settings.SettingsScreen
 import dev.wadackel.limenty.ui.settings.SettingsSection
+import dev.wadackel.limenty.ui.terminal.PasswordPromptContext
+import dev.wadackel.limenty.ui.terminal.PasswordPromptOverlay
 import dev.wadackel.limenty.ui.terminal.TerminalScreen
+import dev.wadackel.limenty.ui.theme.LimentyColors
 import dev.wadackel.limenty.ui.theme.LimentyTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,6 +171,26 @@ class LongNameScreenshotsTest {
         save(Screenshots.capture(compose, compose.onNode(isDialog())), "gesture-picker-folded")
     }
 
+    @Test
+    fun `a long user and host in the password prompt on the cover display`() {
+        save(
+            show {
+                Box(Modifier.fillMaxSize().background(LimentyColors.Bg)) {
+                    PasswordPromptOverlay(
+                        account = "${longHost.username}@${longHost.hostname}",
+                        keepsPassword = true,
+                        rejected = true,
+                        password = "",
+                        onPasswordChange = {},
+                        onConnect = {},
+                        onBack = {},
+                    )
+                }
+            },
+            "password-prompt-folded",
+        )
+    }
+
     private var content by mutableStateOf<@Composable () -> Unit>({})
     private var started = false
 
@@ -226,7 +253,8 @@ class LongNameScreenshotsTest {
             onKeySetSwitched = {},
             onBack = {},
             onReconnect = {},
-            onRetryWithPassword = {},
+            passwordPrompt = PasswordPromptContext(account = "someone@host", keepsPassword = true, awaiting = false),
+            onConnectWithPassword = {},
             onCancelConnect = {},
             onNotice = {},
         )

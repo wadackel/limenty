@@ -21,6 +21,11 @@ data class HostProfile(
      * address DHCP happens to give it today is never what is saved.
      */
     val lan: Boolean = false,
+    /**
+     * Whether a password that signed in is kept on the device. Off, the host asks for it at every
+     * connection and nothing is ever stored for it.
+     */
+    val keepsPassword: Boolean = true,
 ) {
     /**
      * What the list calls this host.
@@ -39,6 +44,12 @@ data class HostProfile(
         const val DEFAULT_PORT = 22
     }
 }
+
+/**
+ * Whether [other] reaches the same account at the same place, which is what a password belongs
+ * to. The name is a label and is not part of it.
+ */
+fun HostProfile.sameDestinationAs(other: HostProfile): Boolean = hostname == other.hostname && username == other.username && port == other.port
 
 /**
  * The other saved hosts that reach the same hostname and port as [host], and so share its trusted

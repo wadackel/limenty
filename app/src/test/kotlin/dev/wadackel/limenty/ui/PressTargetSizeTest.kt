@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontFamily
 import com.google.common.truth.Truth.assertWithMessage
@@ -48,6 +49,8 @@ import dev.wadackel.limenty.ui.settings.ThemeColor
 import dev.wadackel.limenty.ui.settings.ThemeEditorScreen
 import dev.wadackel.limenty.ui.terminal.ConnectionFailedOverlay
 import dev.wadackel.limenty.ui.terminal.HostKeyOverlay
+import dev.wadackel.limenty.ui.terminal.PasswordPromptContext
+import dev.wadackel.limenty.ui.terminal.PasswordPromptOverlay
 import dev.wadackel.limenty.ui.terminal.TerminalScreen
 import dev.wadackel.limenty.ui.theme.LimentyColors
 import dev.wadackel.limenty.ui.theme.LimentyTheme
@@ -103,8 +106,34 @@ class PressTargetSizeTest {
 
     @Test
     fun `everything pressed on the host form is large enough to press`() {
-        show { HostFormScreen(initial = devbox, initialPassword = "", onSave = { _, _ -> }, onCancel = {}) }
+        show { HostFormScreen(initial = devbox, passwordKept = false, onSave = { _, _ -> }, onCancel = {}) }
         assertPressablesAreLargeEnough("host form")
+    }
+
+    @Test
+    fun `everything pressed on the host form with a kept password is large enough to press`() {
+        show { HostFormScreen(initial = devbox, passwordKept = true, onSave = { _, _ -> }, onCancel = {}) }
+        assertPressablesAreLargeEnough("host form with a kept password")
+        compose.onNodeWithText("Forget").performClick()
+        assertPressablesAreLargeEnough("host form after Forget")
+    }
+
+    @Test
+    fun `everything pressed on the password prompt is large enough to press`() {
+        show {
+            Box(Modifier.fillMaxSize().background(LimentyColors.Bg)) {
+                PasswordPromptOverlay(
+                    account = "ada@devbox",
+                    keepsPassword = true,
+                    rejected = true,
+                    password = "typed",
+                    onPasswordChange = {},
+                    onConnect = {},
+                    onBack = {},
+                )
+            }
+        }
+        assertPressablesAreLargeEnough("password prompt")
     }
 
     @Test
@@ -119,7 +148,8 @@ class PressTargetSizeTest {
                 onKeySetSwitched = {},
                 onBack = {},
                 onReconnect = {},
-                onRetryWithPassword = {},
+                passwordPrompt = PasswordPromptContext(account = "someone@host", keepsPassword = true, awaiting = false),
+                onConnectWithPassword = {},
                 onCancelConnect = {},
                 onNotice = {},
             )

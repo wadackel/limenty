@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -38,14 +40,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.wadackel.limenty.data.HostProfile
 import dev.wadackel.limenty.data.LanService
+import dev.wadackel.limenty.data.sameDestinationAs
 import dev.wadackel.limenty.data.shortHostName
 import dev.wadackel.limenty.ui.components.LimentyChevron
 import dev.wadackel.limenty.ui.components.LimentyField
 import dev.wadackel.limenty.ui.components.LimentyIconButton
 import dev.wadackel.limenty.ui.components.LimentyPrimaryButton
 import dev.wadackel.limenty.ui.components.LimentyTextButton
-import dev.wadackel.limenty.ui.components.PasswordField
 import dev.wadackel.limenty.ui.components.SectionHeading
+import dev.wadackel.limenty.ui.settings.selectedRing
 import dev.wadackel.limenty.ui.theme.LimentyColors
 import dev.wadackel.limenty.ui.theme.LimentyShapes
 import dev.wadackel.limenty.ui.theme.LimentySpacing
@@ -69,15 +72,20 @@ private val AsciiField = KeyboardOptions(
 /**
  * Add or edit a host.
  *
- * The port sits behind Advanced because it is 22 in practice, and the password is saved by
- * default because one-tap connect is the product's central promise.
+ * The port sits behind Advanced because it is 22 in practice. The form takes no password: it only
+ * chooses whether one is kept once it has signed in, and a password is typed when connecting, so
+ * nothing here can show one. The choice is preselected to keep, because one-tap connect is the
+ * product's central promise.
+ *
+ * [passwordKept] says whether one is stored for [initial], read without decrypting it. Save
+ * carries whether the user pressed Forget; the rest of what a save forgets — a host now asking
+ * every time, a changed destination — is decided where the host is stored.
  */
-
 @Composable
 fun HostFormScreen(
     initial: HostProfile?,
-    initialPassword: String,
-    onSave: (HostProfile, String) -> Unit,
+    passwordKept: Boolean,
+    onSave: (HostProfile, forgetPassword: Boolean) -> Unit,
     onCancel: () -> Unit,
     /** What the last save came to, when it was not simply done. Null while nothing has gone wrong. */
     notice: String? = null,
@@ -91,8 +99,8 @@ fun HostFormScreen(
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var hostname by remember { mutableStateOf(initial?.hostname ?: discovered?.name.orEmpty()) }
     var username by remember { mutableStateOf(initial?.username.orEmpty()) }
-    var password by remember { mutableStateOf(initialPassword) }
-    var revealed by remember { mutableStateOf(false) }
+    var keepsPassword by remember { mutableStateOf(initial?.keepsPassword ?: true) }
+    var forgetPassword by remember { mutableStateOf(false) }
     var port by remember { mutableStateOf(initialPort.toString()) }
     var advancedOpen by remember { mutableStateOf(initialPort != HostProfile.DEFAULT_PORT) }
     // Fixed for the life of the form: saving again after a notice is how a failure is retried,
@@ -106,6 +114,17 @@ fun HostFormScreen(
     val user = username.trim()
     val machine = if (lan) address else shortHostName(address)
     val valid = address.isNotEmpty() && user.isNotEmpty() && portValue in 1..65535
+    val profile = HostProfile(
+        id = hostId,
+        name = name.trim(),
+        hostname = address,
+        username = user,
+        port = portValue ?: HostProfile.DEFAULT_PORT,
+        lan = lan,
+        keepsPassword = keepsPassword,
+    )
+    // The same rule the repository forgets by, so the warning is shown exactly when Save will act.
+    val destinationChanged = initial != null && !profile.sameDestinationAs(initial)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -162,18 +181,38 @@ fun HostFormScreen(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeading("Authentication")
-                    PasswordField(
-                        value = password,
-                        revealed = revealed,
-                        onValueChange = { password = it },
-                        onToggleReveal = { revealed = !revealed },
+                    SectionHeading("Password")
+                    PasswordOption(
+                        title = "Keep it once it works",
+                        description = "Typed when you connect, and kept on this device after it signs in.",
+                        selected = keepsPassword,
+                        onSelect = { keepsPassword = true },
                     )
-                    Text(
-                        "Kept in the device's encrypted storage.",
-                        style = LimentyText.Secondary,
-                        color = LimentyColors.Text3,
+                    PasswordOption(
+                        title = "Ask every time",
+                        description = "Typed when you connect. Never kept.",
+                        selected = !keepsPassword,
+                        onSelect = { keepsPassword = false },
                     )
+                    // Only under Keep: under Ask the save deletes the password whatever is pressed,
+                    // and the option beside it already says nothing is ever kept.
+                    if (passwordKept && keepsPassword) {
+                        when {
+                            destinationChanged -> DestinationChangedWarning()
+                            forgetPassword -> KeptPasswordRow(
+                                text = "Forgotten when you save.",
+                                action = "Undo",
+                                actionColor = LimentyColors.Accent,
+                                onAction = { forgetPassword = false },
+                            )
+                            else -> KeptPasswordRow(
+                                text = "A password is kept on this device.",
+                                action = "Forget",
+                                actionColor = LimentyColors.Danger,
+                                onAction = { forgetPassword = true },
+                            )
+                        }
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -231,19 +270,7 @@ fun HostFormScreen(
                         label = "Save",
                         enabled = valid,
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            onSave(
-                                HostProfile(
-                                    id = hostId,
-                                    name = name.trim(),
-                                    hostname = address,
-                                    username = user,
-                                    port = portValue ?: HostProfile.DEFAULT_PORT,
-                                    lan = lan,
-                                ),
-                                password,
-                            )
-                        },
+                        onClick = { onSave(profile, forgetPassword) },
                     )
                     LimentyTextButton("Cancel", onCancel, color = LimentyColors.Text2)
                 }
@@ -255,6 +282,57 @@ fun HostFormScreen(
             }
         }
     }
+}
+
+/** One of the two answers to what happens to a password, as a card that is the whole target. */
+@Composable
+private fun PasswordOption(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(LimentyShapes.Surface)
+            .background(LimentyColors.Surface)
+            .selectedRing(selected)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(LimentySpacing.SurfacePadding),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, style = LimentyText.Body, color = if (selected) LimentyColors.Accent else LimentyColors.Text)
+        Text(description, style = LimentyText.Secondary, color = LimentyColors.Text3)
+    }
+}
+
+@Composable
+private fun KeptPasswordRow(text: String, action: String, actionColor: Color, onAction: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = LimentyText.Secondary, color = LimentyColors.Text2, modifier = Modifier.weight(1f))
+        LimentyTextButton(action, onAction, color = actionColor)
+    }
+}
+
+/** Takes the place of the kept row: it says what Save is about to do, and there is nothing to press. */
+@Composable
+private fun DestinationChangedWarning() {
+    Text(
+        text = "Saving forgets the kept password, because the destination changed. " +
+            "You will be asked for it when you connect.",
+        style = LimentyText.Secondary,
+        color = LimentyColors.Warn,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(LimentyShapes.Surface)
+            .background(LimentyColors.WarnSurface)
+            .padding(LimentySpacing.SurfacePadding),
+    )
 }
 
 @Composable

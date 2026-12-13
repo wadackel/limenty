@@ -45,6 +45,7 @@ import dev.wadackel.limenty.ui.settings.KeyBarSettingsScreen
 import dev.wadackel.limenty.ui.settings.SettingsScreen
 import dev.wadackel.limenty.ui.settings.SettingsSection
 import dev.wadackel.limenty.ui.terminal.HostKeyOverlay
+import dev.wadackel.limenty.ui.terminal.PasswordPromptContext
 import dev.wadackel.limenty.ui.terminal.TerminalScreen
 import dev.wadackel.limenty.ui.theme.LimentyColors
 import kotlinx.coroutines.flow.Flow
@@ -227,7 +228,8 @@ class DocsScreenshotsTest {
             onKeySetSwitched = {},
             onBack = {},
             onReconnect = {},
-            onRetryWithPassword = {},
+            passwordPrompt = PasswordPromptContext(account = "someone@host", keepsPassword = true, awaiting = false),
+            onConnectWithPassword = {},
             onCancelConnect = {},
             onNotice = {},
         )

@@ -37,11 +37,16 @@ import dev.wadackel.limenty.core.session.TerminalSession
 import dev.wadackel.limenty.core.terminal.TerminalFont
 import dev.wadackel.limenty.core.transport.ConnectionConfig
 import dev.wadackel.limenty.core.transport.ConnectionState
+import dev.wadackel.limenty.core.transport.TransportError
 import dev.wadackel.limenty.core.transport.kind
 import dev.wadackel.limenty.data.AboutContent
+import dev.wadackel.limenty.data.AfterConnect
 import dev.wadackel.limenty.data.HostProfile
 import dev.wadackel.limenty.data.LanService
+import dev.wadackel.limenty.data.PasswordChoice
 import dev.wadackel.limenty.data.SaveOutcome
+import dev.wadackel.limenty.data.afterConnect
+import dev.wadackel.limenty.data.choosePassword
 import dev.wadackel.limenty.data.loadAboutContent
 import dev.wadackel.limenty.data.notSaved
 import dev.wadackel.limenty.data.sharingTrustedKeyWith
@@ -58,6 +63,7 @@ import dev.wadackel.limenty.ui.settings.SettingsScreen
 import dev.wadackel.limenty.ui.settings.SettingsSection
 import dev.wadackel.limenty.ui.settings.ThemeEditorScreen
 import dev.wadackel.limenty.ui.terminal.HostKeyOverlay
+import dev.wadackel.limenty.ui.terminal.PasswordPromptContext
 import dev.wadackel.limenty.ui.terminal.TerminalScreen
 import dev.wadackel.limenty.ui.theme.LimentyMotion
 import kotlinx.coroutines.Dispatchers
@@ -193,6 +199,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
     val sessionStates by container.connections.sessionStates.collectAsState()
     val pendingHostKey by container.hostKeyPrompt.pending.collectAsState()
     val notice by container.notice.collectAsState()
+    val awaitingPassword by container.awaitingPassword.collectAsState()
     val lanServices by container.lan.services.collectAsState()
     val lanSettled by container.lan.settled.collectAsState()
 
@@ -249,15 +256,38 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
      */
     val preparing = remember { ConcurrentHashMap.newKeySet<SessionId>() }
 
-    fun startConnect(session: TerminalSession, host: HostProfile, overridePassword: String?) {
+    fun closeSession(id: SessionId) {
+        container.stopAwaitingPassword(id)
+        container.connections.launchClose(id)
+    }
+
+    /**
+     * Starts a connection with [typedPassword] if there is one, else with what the host has kept,
+     * else asks first: nothing is dialled until there is a non-empty password to dial with.
+     */
+    fun startConnect(session: TerminalSession, host: HostProfile, typedPassword: String?) {
         // The screen changes first and the password is read afterwards: reading it decrypts
         // through the Keystore, and doing that before the navigation put a key operation between
         // the tap and the terminal appearing. The session shows its connecting overlay meanwhile.
         preparing += session.id
         scope.launch {
+            var fromStore = false
             val config = try {
-                val password = overridePassword ?: container.hosts.passwordFor(host.id).orEmpty()
-                connectionConfig(container, host, password, session)
+                val choice = choosePassword(host.keepsPassword, typedPassword) {
+                    container.hosts.passwordFor(host.id).also { fromStore = true }
+                }
+                when (choice) {
+                    is PasswordChoice.Ask -> {
+                        log.i("password.ask", "host" to host.displayName, "reason" to choice.reason.logName)
+                        // Not marked for a session that was closed meanwhile: nobody would clear it.
+                        if (container.connections.session(session.id) != null) container.awaitPassword(session.id)
+                        return@launch
+                    }
+                    is PasswordChoice.Use -> {
+                        container.stopAwaitingPassword(session.id)
+                        connectionConfig(container, host, choice.password, session)
+                    }
+                }
             } finally {
                 preparing -= session.id
             }
@@ -266,22 +296,26 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
             // connection behind a screen the user has already dismissed.
             if (container.connections.session(session.id) == null) return@launch
             session.launchConnect(config) {
-                // A password that worked replaces the stored one, so the next connection is one
-                // tap again rather than another prompt. The session is asked directly
-                // rather than through the composed state, which is a snapshot from before this ran.
-                if (overridePassword != null && session.state.value is ConnectionState.Connected) {
-                    container.hosts.updatePassword(host.id, overridePassword).onFailure {
+                // The session is asked directly rather than through the composed state, which is
+                // a snapshot from before this ran.
+                when (afterConnect(typedPassword, usedStored = fromStore, outcome = session.state.value)) {
+                    AfterConnect.Keep -> container.hosts.keepPassword(host, checkNotNull(typedPassword)).onFailure {
                         container.report(
                             "Connected, but the password could not be kept on this device. " +
                                 "You will be asked for it again next time.",
                         )
                     }
+                    AfterConnect.Forget -> {
+                        log.i("password.rejected", "host" to host.displayName)
+                        container.hosts.forgetPassword(host.id)
+                    }
+                    AfterConnect.Nothing -> Unit
                 }
             }
         }
     }
 
-    fun connect(host: HostProfile, overridePassword: String? = null) {
+    fun connect(host: HostProfile, typedPassword: String? = null) {
         // A session whose shell has gone still holds that shell's screen and modes — the alternate
         // screen, mouse reporting — and a new shell started into it inherited them, so a drag at
         // the fresh prompt typed mouse reports. The overlay's Reconnect starts afresh for the same
@@ -296,7 +330,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                 rows = previous.emulator.rows,
             ) { fresh ->
                 destination = Destination.Terminal(fresh.id)
-                startConnect(fresh, host, overridePassword)
+                startConnect(fresh, host, typedPassword)
             }
             return
         }
@@ -310,7 +344,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
             log.i("connect.reuse", "host" to host.displayName)
             return
         }
-        startConnect(session, host, overridePassword)
+        startConnect(session, host, typedPassword)
     }
 
     // The screens reached from the host list are dismissed by the system Back as well as by
@@ -378,7 +412,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                         onEdit = { destination = Destination.HostForm(it.id) },
                         onDelete = { host ->
                             sessions.firstOrNull { it.hostId == host.id }
-                                ?.let { container.connections.launchClose(it.id) }
+                                ?.let { closeSession(it.id) }
                             scope.launch {
                                 // The trusted key goes only once the profile is actually gone: taking
                                 // it from a host that is still in the list would make the next
@@ -407,7 +441,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                         },
                         onDisconnect = { host ->
                             sessions.firstOrNull { it.hostId == host.id }
-                                ?.let { container.connections.launchClose(it.id) }
+                                ?.let { closeSession(it.id) }
                         },
                         onAdd = { destination = Destination.HostForm(null) },
                         onOpenSettings = { destination = Destination.Settings() },
@@ -418,37 +452,32 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
             }
             is Destination.HostForm -> {
                 var notice by remember { mutableStateOf<String?>(null) }
-                // Read once, not in the composition body: the body runs again on every keystroke
-                // in the form, and each run decrypted the stored password through the Keystore.
-                // The form is withheld until both arrive, because it captures the values it is
-                // first given — an empty string would become the password the user then saves, and
-                // a profile that is merely still being read would make an edit open as an add.
-                val stored by produceState<Pair<HostProfile?, String>?>(
+                // Read once, not in the composition body. The form is withheld until both arrive,
+                // because it captures what it is first given: a profile that is merely still being
+                // read would make an edit open as an add. Whether a password is kept is asked of
+                // the store without decrypting it; no screen here ever reads the password itself.
+                val stored by produceState<Pair<HostProfile?, Boolean>?>(
                     // A new host has neither to wait for, and holding the form back a frame for
                     // values that are known to be absent is a blank screen on every add.
-                    initialValue = if (current.hostId == null) null to "" else null,
+                    initialValue = if (current.hostId == null) null to false else null,
                     key1 = current.hostId,
                 ) {
                     val hostId = current.hostId
                     value = if (hostId == null) {
-                        null to ""
+                        null to false
                     } else {
-                        container.hosts.host(hostId) to container.hosts.passwordFor(hostId).orEmpty()
+                        container.hosts.host(hostId) to container.hosts.isPasswordKept(hostId)
                     }
                 }
-                stored?.let { (existing, storedPassword) ->
+                stored?.let { (existing, passwordKept) ->
                     HostFormScreen(
                         initial = existing,
                         discovered = current.discovered,
-                        initialPassword = storedPassword,
-                        onSave = { profile, password ->
+                        passwordKept = passwordKept,
+                        onSave = { profile, forgetPassword ->
                             scope.launch {
-                                when (val outcome = container.hosts.upsert(profile, password)) {
+                                when (val outcome = container.hosts.upsert(profile, forgetPassword)) {
                                     is SaveOutcome.Saved -> destination = Destination.Hosts
-                                    is SaveOutcome.PasswordNotStored -> {
-                                        notice = "Saved, but the password could not be kept on this " +
-                                            "device. You will be asked for it when connecting."
-                                    }
                                     is SaveOutcome.Failed -> {
                                         notice = "Could not save this host: " +
                                             (outcome.cause.message ?: "unknown error")
@@ -539,6 +568,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                         if (destination == current) destination = Destination.Hosts
                     }
                 } else {
+                    val host = hosts?.firstOrNull { it.id == session.hostId }
                     TerminalScreen(
                         session = session,
                         preferences = settings,
@@ -548,10 +578,15 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                         },
                         onKeySetSwitched = { delta -> container.settings.update { it.switchKeySet(delta) } },
                         onBack = { destination = Destination.Hosts },
-                        onRetryWithPassword = { password ->
+                        passwordPrompt = PasswordPromptContext(
+                            account = host?.let { "${it.username}@${it.hostname}" }.orEmpty(),
+                            keepsPassword = host?.keepsPassword ?: true,
+                            awaiting = session.id in awaitingPassword,
+                        ),
+                        onConnectWithPassword = { password ->
                             scope.launch {
-                                val host = container.hosts.host(session.hostId)
-                                if (host != null) connect(host, overridePassword = password)
+                                val latest = container.hosts.host(session.hostId)
+                                if (latest != null) connect(latest, typedPassword = password)
                             }
                         },
                         onReconnect = {
@@ -566,13 +601,13 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                                         rows = session.emulator.rows,
                                     ) { fresh ->
                                         destination = Destination.Terminal(fresh.id)
-                                        startConnect(fresh, host, overridePassword = null)
+                                        startConnect(fresh, host, typedPassword = null)
                                     }
                                 }
                             }
                         },
                         onCancelConnect = {
-                            container.connections.launchClose(session.id)
+                            closeSession(session.id)
                             destination = Destination.Hosts
                         },
                         onNotice = container::report,
