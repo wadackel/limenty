@@ -216,6 +216,9 @@ class AppLock(
 
     /** The app was locked again while it was being unlocked, and the later fact stands. */
     private fun superseded(): Outcome {
+        // The store may have read its own count after the lock that overtook this, and then it
+        // published what it opened; the lock is the later fact there too.
+        credentials.lock()
         log.i("lock.unlockSuperseded")
         return Outcome.Stayed(byUser = false)
     }
