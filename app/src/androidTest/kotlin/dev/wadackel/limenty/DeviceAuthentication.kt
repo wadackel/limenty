@@ -43,12 +43,16 @@ class DeviceAuthentication : TestRule {
             if (!isSecure) {
                 // The CI image ships with the lock screen disabled, which refuses a credential.
                 shell("locksettings set-disabled false")
-                said = shell("sh -c 'locksettings set-pin $pin 2>&1'")
+                said = shell("sh -c 'locksettings set-pin $pin 2>&1; echo exit=\$?'")
+                // The change can land a moment after the command returns.
+                repeat(20) { if (!isSecure) Thread.sleep(250) }
             }
             check(isSecure) {
                 "the emulator has no screen lock and one could not be set: locksettings said '${said.trim()}', " +
                     "get-disabled '${shell("locksettings get-disabled").trim()}', " +
-                    "flavor '${shell("getprop ro.build.flavor").trim()}'"
+                    "setup '${shell("settings get secure user_setup_complete").trim()}', " +
+                    "verify '${shell("sh -c 'locksettings verify --old $pin 2>&1'").trim()}', " +
+                    "lock_settings '${shell("sh -c 'dumpsys lock_settings 2>&1 | head -12'").trim()}'"
             }
             shell("locksettings verify --old $pin")
         }
