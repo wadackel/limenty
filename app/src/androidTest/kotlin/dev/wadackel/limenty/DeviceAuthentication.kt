@@ -65,7 +65,7 @@ class DeviceAuthentication : TestRule {
             // Standard output, standard input and standard error, in that order.
             streams[1].close()
             val err = StringBuilder()
-            val reader = Thread { err.append(ParcelFileDescriptor.AutoCloseInputStream(streams[2]).use { it.readBytes().toString(Charsets.UTF_8) }) }
+            val reader = Thread { runCatching { err.append(ParcelFileDescriptor.AutoCloseInputStream(streams[2]).use { it.readBytes().toString(Charsets.UTF_8) }) } }
             reader.start()
             val out = ParcelFileDescriptor.AutoCloseInputStream(streams[0]).use { it.readBytes().toString(Charsets.UTF_8) }
             reader.join(5_000)
