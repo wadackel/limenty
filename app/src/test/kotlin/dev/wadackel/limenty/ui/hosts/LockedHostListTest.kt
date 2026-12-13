@@ -45,6 +45,7 @@ class LockedHostListTest {
     private val connected = mutableListOf<HostProfile>()
     private val edited = mutableListOf<HostProfile>()
     private val disconnected = mutableListOf<HostProfile>()
+    private val pinned = mutableListOf<HostProfile>()
     private var added = 0
     private var openedSettings = 0
     private var selected: String? = null
@@ -80,6 +81,7 @@ class LockedHostListTest {
                         onEdit = { edited += it },
                         onDelete = {},
                         onDisconnect = { disconnected += it },
+                        onAddToHome = { pinned += it },
                         onAdd = { added++ },
                         onOpenSettings = { openedSettings++ },
                         selectedHostId = selectedId,
@@ -271,6 +273,33 @@ class LockedHostListTest {
 
         assertThat(disconnected).isEmpty()
         assertThat(waiting).hasSize(1)
+    }
+
+    @Test
+    fun `Add to home screen in a host's menu asks first`() {
+        show(width = 411, height = 841)
+        openMenuWhileLocked()
+
+        rule.onNodeWithText("Add to home screen").performClick()
+
+        assertThat(pinned).isEmpty()
+        assertThat(waiting).hasSize(1)
+
+        unlock()
+        assertThat(pinned).containsExactly(live)
+    }
+
+    @Test
+    fun `the detail pane's Add to home screen asks first`() {
+        show()
+
+        rule.onNodeWithContentDescription("Add to home screen").performClick()
+
+        assertThat(pinned).isEmpty()
+        assertThat(waiting).hasSize(1)
+
+        unlock()
+        assertThat(pinned).containsExactly(live)
     }
 
     @Test

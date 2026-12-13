@@ -78,6 +78,10 @@ Connect to several hosts at once. The host list shows a live preview of each con
 and a session keeps running while you are elsewhere in the app or outside it. Folding,
 unfolding and rotating resize the terminal without dropping the connection.
 
+Hold the app icon to open one of the hosts you connected to most recently, or choose Add to home
+screen in a host's menu to keep a shortcut to it where you can reach it with one tap. A locked app
+asks to unlock first.
+
 ### Finds machines on your network
 
 Macs with Remote Login and other hosts advertising `_ssh._tcp` over Bonjour appear in the host

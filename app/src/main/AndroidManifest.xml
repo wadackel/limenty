@@ -30,6 +30,16 @@
             </intent-filter>
         </activity>
 
+        <!--
+          What a home-screen shortcut starts. Not exported, so only the system starting a shortcut
+          this app published can reach it; MainActivity is exported for the launcher and cannot tell
+          who sent the same action. It has no intent filter for the same reason.
+        -->
+        <activity-alias
+            android:name=".OpenHost"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <service
             android:name=".service.SessionKeepAliveService"
             android:exported="false"

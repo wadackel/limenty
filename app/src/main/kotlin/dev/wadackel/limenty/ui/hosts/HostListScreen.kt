@@ -95,6 +95,8 @@ fun HostListScreen(
     onDisconnect: (HostProfile) -> Unit,
     onAdd: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** Pins a shortcut to the host on the home screen; null where the launcher cannot, so nothing is offered. */
+    onAddToHome: ((HostProfile) -> Unit)? = null,
     /**
      * The host the unfolded display's detail pane shows, by id so it follows the host through an
      * edit. Held by the caller: this screen leaves the composition whenever another destination is
@@ -183,6 +185,7 @@ fun HostListScreen(
                         mono = mono,
                         onOpen = { ask { onConnect(host) } },
                         onEdit = { ask { onEdit(host) } },
+                        onAddToHome = onAddToHome?.let { addToHome -> { ask { addToHome(host) } } },
                         onDisconnect = { ask { onDisconnect(host) } },
                         onDelete = { ask { pendingDeletion = host } },
                         locked = locked,
@@ -244,6 +247,12 @@ fun HostListScreen(
             onEdit = {
                 menuFor = null
                 ask { onEdit(host) }
+            },
+            onAddToHome = onAddToHome?.let { addToHome ->
+                {
+                    menuFor = null
+                    ask { addToHome(host) }
+                }
             },
             onDisconnect = {
                 menuFor = null
@@ -410,12 +419,14 @@ private fun HostMenu(
     connected: Boolean,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
+    onAddToHome: (() -> Unit)?,
     onDisconnect: () -> Unit,
     onDelete: () -> Unit,
 ) {
     LimentyDialog(title = host.displayName, onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             LimentyMenuAction("Edit", onEdit)
+            if (onAddToHome != null) LimentyMenuAction("Add to home screen", onAddToHome)
             if (connected) LimentyMenuAction("Disconnect", onDisconnect)
             LimentyMenuAction("Delete", onDelete, color = LimentyColors.Danger)
         }

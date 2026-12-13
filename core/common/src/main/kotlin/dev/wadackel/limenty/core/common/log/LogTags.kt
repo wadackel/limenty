@@ -21,4 +21,5 @@ object LogTags {
     const val SETTINGS = "Settings"
     const val STORAGE = "Storage"
     const val DISCOVERY = "Discovery"
+    const val SHORTCUT = "Shortcut"
 }

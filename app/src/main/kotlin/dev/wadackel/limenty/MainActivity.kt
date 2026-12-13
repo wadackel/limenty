@@ -1,6 +1,7 @@
 package dev.wadackel.limenty
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.biometrics.BiometricManager
@@ -21,15 +22,25 @@ import dev.wadackel.limenty.core.common.log.LogTags
 import dev.wadackel.limenty.core.common.log.TermLog
 import dev.wadackel.limenty.lock.Authentication
 import dev.wadackel.limenty.lock.UnlockPrompt
+import dev.wadackel.limenty.shortcut.OpenHostIntent
+import dev.wadackel.limenty.shortcut.OpenHostRequest
+import dev.wadackel.limenty.shortcut.toOpenHost
 import dev.wadackel.limenty.ui.LimentyApp
 import dev.wadackel.limenty.ui.theme.LimentyTheme
 import dev.wadackel.limenty.ui.theme.enableLimentyEdgeToEdge
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity :
     ComponentActivity(),
     UnlockPrompt {
     private val log = TermLog.logger(LogTags.LIFECYCLE)
     private val resizeLog = TermLog.logger(LogTags.RESIZE)
+    private val shortcutLog = TermLog.logger(LogTags.SHORTCUT)
+
+    // Held by the activity, not the container: a tap whose screen died before it was handled is not
+    // one to carry out for the next screen, which nobody asked for.
+    private val openRequests = MutableStateFlow<OpenHostRequest?>(null)
+    private var openRequestCount = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableLimentyEdgeToEdge()
@@ -46,12 +57,35 @@ class MainActivity :
 
         val container = (application as LimentyApplication).container
         container.lock.prompt = this
+        // Only a fresh start: a restored activity still holds the intent it was first created from.
+        takeOpenRequest(intent, freshStart = savedInstanceState == null)
         setContent {
             LimentyTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    LimentyApp(container)
+                    LimentyApp(
+                        container = container,
+                        openHostRequests = openRequests,
+                        onOpenHostRequestTaken = { taken -> openRequests.compareAndSet(taken, null) },
+                    )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeOpenRequest(intent, freshStart = true)
+    }
+
+    /**
+     * Notes a shortcut's request to open a host. The launcher icon and the keep-alive notification
+     * arrive here too and are not requests.
+     */
+    private fun takeOpenRequest(intent: Intent?, freshStart: Boolean) {
+        when (val read = intent?.toOpenHost(freshStart) ?: OpenHostIntent.NotARequest) {
+            is OpenHostIntent.Open -> openRequests.value = OpenHostRequest(read.hostId, ++openRequestCount)
+            is OpenHostIntent.Ignored -> shortcutLog.i("shortcut.ignored", "reason" to read.reason.logName)
+            OpenHostIntent.NotARequest -> Unit
         }
     }
 

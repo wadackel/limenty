@@ -316,6 +316,7 @@ class LongNameScreenshotsTest {
             onDisconnect = {},
             onAdd = {},
             onOpenSettings = {},
+            onAddToHome = {},
             selectedHostId = selectedHostId,
             onSelectHost = {},
             locked = locked,

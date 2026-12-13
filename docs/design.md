@@ -104,8 +104,9 @@ section and the theme editor, across as well as down, and lets only these two th
 - **Opening something that exists is not a button.** A host card opens its session, the session
   preview on the unfolded display resumes it, and an accent `Resume ›` says so. A second filled
   `Resume` next to `Add host` was the case the rule above is for.
-- **Secondary actions are icons or a menu.** Edit, Disconnect and Delete sit behind `···` on a card
-  and as icon buttons in the detail pane.
+- **Secondary actions are icons or a menu.** Edit, Add to home screen, Disconnect and Delete sit
+  behind `···` on a card and as icon buttons in the detail pane, in that order. Add to home screen
+  is there only where the launcher can pin a shortcut; its glyph is a house with a plus.
 - **Text-only buttons close or cancel.** Deletion is confirmed in a dialog, in `Danger`, except
   where Undo can bring the thing back: a single key on the key bar is removed at once with Undo in
   a snackbar, and a key group is confirmed only when keys would go with it.
