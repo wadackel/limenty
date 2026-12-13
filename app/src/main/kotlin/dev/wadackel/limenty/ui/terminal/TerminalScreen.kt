@@ -168,12 +168,14 @@ fun TerminalScreen(
     // Only while resumed: a session outlives this screen, and Android lets a background app write
     // the clipboard, so without the gate a remote could replace it while the user is elsewhere.
     val lifecycleOwner = LocalLifecycleOwner.current
+    val lockedNow by rememberUpdatedState(locked)
     LaunchedEffect(session, lifecycleOwner, locked) {
         // Resumed is not enough: the sheet over a locked terminal leaves the activity resumed, and a
         // remote that wrote the clipboard then would hand the session to whoever holds the phone.
         if (locked) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             session.clipboardWrites.collect { text ->
+                if (lockedNow) return@collect
                 runCatching { copyToClipboard(context, text) }
                     .onFailure { log.w(it, "osc52.copyFailed", "length" to text.length) }
             }

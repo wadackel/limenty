@@ -16,10 +16,12 @@ class LockControllerTest {
     private class Fixture(private val scope: TestScope, var lockAfter: LockAfter = LockAfter.FiveMinutes) {
         private var now = 0L
         val reasons = mutableListOf<LockReason>()
+        var lockEvents = 0
         val controller = LockController(
             scope = scope.backgroundScope,
             clock = { now },
             lockAfterMillis = { lockAfter.millis },
+            onLock = { lockEvents += 1 },
             onLocked = { reasons += it },
         )
 
@@ -188,6 +190,32 @@ class LockControllerTest {
 
         assertThat(unlocked).isFalse()
         assertThat(app.controller.locked.value).isTrue()
+    }
+
+    @Test
+    fun `a lock while the app is already locked still tells whatever holds secrets`() = runTest {
+        val app = fixture()
+        app.controller.start(deviceSecure = true)
+        val before = app.lockEvents
+
+        app.controller.onScreenOff()
+
+        assertThat(app.lockEvents).isEqualTo(before + 1)
+        assertThat(app.reasons).containsExactly(LockReason.Start)
+    }
+
+    @Test
+    fun `coming back under the authentication sheet ends the time away`() = runTest {
+        val app = fixture()
+        app.controller.start(deviceSecure = true)
+        app.controller.onBackground()
+        app.controller.beginPrompt()
+        app.controller.onForeground(deviceSecure = true)
+
+        app.controller.unlock()
+        app.pass(fiveMinutes)
+
+        assertThat(app.controller.locked.value).isFalse()
     }
 
     @Test

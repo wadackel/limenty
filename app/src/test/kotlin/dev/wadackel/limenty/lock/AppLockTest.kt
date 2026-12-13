@@ -81,6 +81,17 @@ class AppLockTest {
     }
 
     @Test
+    fun `the screen going off while the store is being opened leaves no passwords held`() {
+        unlockInFlight()
+
+        lock.onScreenOff()
+        release.countDown()
+        settle()
+
+        assertThat(store.isOpen).isFalse()
+    }
+
+    @Test
     fun `leaving while the store is being opened still locks the app after the chosen time`() {
         unlockInFlight()
 

@@ -197,6 +197,7 @@ fun LimentySheet(
     overlay: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalAppLocked.current) return
     val flingToClose = with(LocalDensity.current) { CLOSING_FLING.toPx() }
     val release: (Float) -> Unit = { velocity ->
         val closes = state.offset > 0f && (velocity > flingToClose || state.offset > state.height * CLOSING_SHARE)

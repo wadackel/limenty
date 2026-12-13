@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,5 +56,52 @@ class InputCoverTest {
         compose.onNodeWithText("Save").performClick()
 
         assertThat(pressed).isEqualTo(1)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class WithheldWhenTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private var withheld by mutableStateOf(true)
+
+    private fun show() {
+        compose.setContent {
+            Box(Modifier.withheldWhen(withheld)) { Text("Save", Modifier.clickable { }) }
+        }
+    }
+
+    @Test
+    fun `a screen reader finds nothing to click under a withheld screen`() {
+        show()
+
+        compose.onNodeWithText("Save").assertDoesNotExist()
+    }
+
+    @Test
+    fun `what was withheld is there again once it is not`() {
+        show()
+        withheld = false
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Save").assertExists()
+    }
+
+    @Test
+    fun `a dialog is not drawn while the app is locked and is when it is not`() {
+        var locked by mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalAppLocked provides locked) {
+                LimentyDialog(title = "Lock after", onDismissRequest = {}) { Text("Immediately") }
+            }
+        }
+        compose.onNodeWithText("Immediately").assertDoesNotExist()
+
+        locked = false
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Immediately").assertExists()
     }
 }
