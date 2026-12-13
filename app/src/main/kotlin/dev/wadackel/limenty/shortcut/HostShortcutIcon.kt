@@ -20,13 +20,27 @@ private const val LETTER_SIZE_OF_CANVAS = 26f / 60f * 72f / ADAPTIVE_CANVAS_DP
 
 /**
  * The first character of [displayName] as one a person sees: an emoji or a letter with its
- * accent is one unit, which cutting at the first code point would split.
+ * accent is one unit, which cutting at the first code point would split. Marks that draw nothing
+ * (a zero-width space, a byte-order mark, a direction mark) are passed over: they survive a
+ * `trim()` and would leave the icon without a letter.
  */
 internal fun firstLetterOf(displayName: String): String {
     val breaks = BreakIterator.getCharacterInstance()
     breaks.setText(displayName)
-    val end = breaks.next()
-    return if (end == BreakIterator.DONE) displayName else displayName.substring(0, end).uppercase(Locale.ROOT)
+    var start = 0
+    var end = breaks.next()
+    while (end != BreakIterator.DONE) {
+        val unit = displayName.substring(start, end)
+        if (unit.codePoints().anyMatch { it.draws() }) return unit.uppercase(Locale.ROOT)
+        start = end
+        end = breaks.next()
+    }
+    return displayName.take(1).uppercase(Locale.ROOT)
+}
+
+private fun Int.draws(): Boolean = when (Character.getType(this).toByte()) {
+    Character.FORMAT, Character.CONTROL, Character.SPACE_SEPARATOR, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> false
+    else -> true
 }
 
 /**

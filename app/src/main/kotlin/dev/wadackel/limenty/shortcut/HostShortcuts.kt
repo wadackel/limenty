@@ -101,8 +101,9 @@ class HostShortcuts(
     /** Asks the launcher to pin [host]; its own confirmation is the only feedback. */
     fun requestPin(host: HostProfile) {
         scope.launch {
-            attempt("requestPinShortcut") { platform.requestPin(info(host)) }
-            log.i("shortcut.pinRequested", "host" to host.displayName)
+            if (attempt("requestPinShortcut") { platform.requestPin(info(host)) }) {
+                log.i("shortcut.pinRequested", "host" to host.displayName)
+            }
         }
     }
 

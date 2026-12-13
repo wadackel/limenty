@@ -93,4 +93,17 @@ class HostShortcutIconTest {
         assertThat(firstLetterOf("🚀 rocket")).isEqualTo("🚀")
         assertThat(firstLetterOf("ßa")).isEqualTo("SS")
     }
+
+    @Test
+    fun `a name that starts with marks that draw nothing takes its letter from the first visible one`() {
+        assertThat(firstLetterOf("\u200Bbox")).isEqualTo("B")
+        assertThat(firstLetterOf("\uFEFF\u200F\u2060bيت")).isEqualTo("B")
+        assertThat(firstLetterOf("\u200Fبيت")).isEqualTo("ب")
+    }
+
+    @Test
+    fun `a name made only of marks that draw nothing still gets an icon`() {
+        assertThat(firstLetterOf("\u200B\u200B")).isEqualTo("\u200B")
+        assertThat(render("\u200B\u200B").width).isEqualTo(canvasSide)
+    }
 }

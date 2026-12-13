@@ -64,7 +64,16 @@ fun readOpenHost(
     return OpenHostIntent.Open(hostId)
 }
 
-fun Intent.toOpenHost(freshStart: Boolean): OpenHostIntent = readOpenHost(action, component?.className, getStringExtra(EXTRA_HOST_ID), flags, freshStart)
+/**
+ * The extra is read only from an intent that came through the alias. [Intent.getStringExtra] unparcels
+ * the whole bundle, and a foreign sender's bundle may hold a class this app does not have, which
+ * throws in this process: the exported activity would crash on an intent it was going to ignore.
+ */
+fun Intent.toOpenHost(freshStart: Boolean): OpenHostIntent {
+    val ours = action == ACTION_OPEN_HOST && component?.className == OPEN_HOST_ALIAS
+    val hostId = if (ours) runCatching { getStringExtra(EXTRA_HOST_ID) }.getOrNull() else null
+    return readOpenHost(action, component?.className, hostId, flags, freshStart)
+}
 
 /**
  * One tap on a shortcut. The [token] makes two taps on the same host two requests: a state holder

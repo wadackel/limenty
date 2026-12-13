@@ -114,7 +114,8 @@ one door into the app that names a host.
 - The intent goes to an `<activity-alias>` that is not exported, and `MainActivity` acts on the
   open-host action only when it arrived through that alias. `MainActivity` is exported for the
   launcher, and an explicit intent to it ignores intent filters, so without that check another app
-  could make Limenty connect to a saved host. The intent is ignored when Recents re-delivers it
+  could make Limenty connect to a saved host. Its extras are read only from an intent that came through
+  the alias, because unparcelling a foreign sender's bundle can throw in this process. The intent is ignored when Recents re-delivers it
   after the process died and when the activity is restored from saved state, so only a tap on a
   shortcut ever connects.
 
