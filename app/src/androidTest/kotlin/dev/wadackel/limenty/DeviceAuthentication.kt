@@ -39,19 +39,9 @@ class DeviceAuthentication : TestRule {
         /** Sets the PIN if there is none, then authenticates with it. */
         fun authenticate() {
             requireEmulator()
-            var said = ""
-            if (!isSecure) {
-                // The CI image ships with the lock screen disabled, which refuses a credential.
-                shell("locksettings set-disabled false")
-                said = shellWithErrors("locksettings set-pin $pin")
-                // The change can land a moment after the command returns.
-                repeat(20) { if (!isSecure) Thread.sleep(250) }
-            }
-            check(isSecure) {
-                "the emulator has no screen lock and one could not be set: locksettings said '$said', " +
-                    "get-disabled '${shell("locksettings get-disabled").trim()}', " +
-                    "verify '${shellWithErrors("locksettings verify --old $pin")}'"
-            }
+            val said = if (isSecure) "" else shellWithErrors("locksettings set-pin $pin")
+            // An ATD system image has no lock screen and answers with a sentence that says so.
+            check(isSecure) { "the emulator has no screen lock and one could not be set: $said" }
             shell("locksettings verify --old $pin")
         }
 
