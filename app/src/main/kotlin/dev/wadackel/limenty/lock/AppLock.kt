@@ -135,8 +135,11 @@ class AppLock(
         automatic: Boolean = false,
     ) {
         if (!automatic) screenIsOff = false
+        // Read before the decision to unlock, not when the coroutine gets to run: a lock in
+        // between is the later fact.
         val since: Int
         synchronized(waiters) {
+            since = controller.epoch
             if (screenIsOff && locked.value) {
                 scope.launch(Dispatchers.Main.immediate) { onCancelled(false) }
                 return
@@ -148,9 +151,6 @@ class AppLock(
             waiters += Waiter(onUnlocked, onCancelled)
             if (running) return
             running = true
-            // Read with the decision to unlock, not when the coroutine gets to run: a lock in
-            // between is the later fact.
-            since = controller.epoch
         }
         scope.launch {
             val outcome = try {

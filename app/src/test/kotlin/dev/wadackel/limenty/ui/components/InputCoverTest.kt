@@ -3,16 +3,29 @@ package dev.wadackel.limenty.ui.components
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -103,5 +116,34 @@ class WithheldWhenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("Immediately").assertExists()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun showScrollingField(withheld: Boolean) {
+        compose.setContent {
+            Box(Modifier.withheldWhen(withheld)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    BasicTextField(value = "", onValueChange = {}, modifier = Modifier.testTag("field"))
+                }
+            }
+        }
+        compose.onRoot().performKeyInput { pressKey(Key.Tab) }
+        compose.waitForIdle()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the keyboard finds nothing to focus under a withheld screen that scrolls`() {
+        showScrollingField(withheld = true)
+
+        compose.onNodeWithTag("field", useUnmergedTree = true).assertIsNotFocused()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the keyboard focuses the same field when the screen is not withheld`() {
+        showScrollingField(withheld = false)
+
+        compose.onNodeWithTag("field", useUnmergedTree = true).assertIsFocused()
     }
 }

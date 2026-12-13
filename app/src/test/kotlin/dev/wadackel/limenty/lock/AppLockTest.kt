@@ -112,6 +112,18 @@ class AppLockTest {
     }
 
     @Test
+    fun `locking an open app closes the store`() {
+        lock.start()
+        lock.requestUnlock()
+        settle()
+        assertThat(store.isOpen).isTrue()
+
+        lock.onScreenOff()
+
+        assertThat(store.isOpen).isFalse()
+    }
+
+    @Test
     fun `leaving while the store is being opened still locks the app after the chosen time`() {
         unlockInFlight()
 
