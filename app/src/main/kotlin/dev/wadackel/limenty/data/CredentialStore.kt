@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
+import androidx.annotation.VisibleForTesting
 import dev.wadackel.limenty.core.common.log.LogTags
 import dev.wadackel.limenty.core.common.log.TermLog
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,10 +70,11 @@ class CredentialStore(
     // Guards [unlocked] and [generation] on their own, so that [lock] never waits for the key: it is
     // called on the main thread by the screen going off, and the key is being used under [lock].
     private val held = Any()
-
-    /** Whether passwords are held in memory, which is whether the app is unlocked as far as this store knows. */
-    val isOpen: Boolean get() = unlocked != null
     private var generation = 0
+
+    /** Whether passwords are held in memory. */
+    @VisibleForTesting
+    internal val isOpen: Boolean get() = unlocked != null
 
     private val _lostHosts = MutableStateFlow<Set<String>>(emptySet())
 

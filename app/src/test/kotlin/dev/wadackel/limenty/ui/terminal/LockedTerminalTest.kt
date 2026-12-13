@@ -35,6 +35,8 @@ class LockedTerminalTest {
 
     private val session = offlineSession()
 
+    private var lockedNow: () -> Boolean = { locked }
+
     private fun show(awaiting: Boolean = false) {
         compose.setContent {
             LimentyTheme {
@@ -51,6 +53,7 @@ class LockedTerminalTest {
                     onCancelConnect = {},
                     onNotice = {},
                     locked = locked,
+                    isLocked = { lockedNow() },
                 )
             }
         }
@@ -133,6 +136,20 @@ class LockedTerminalTest {
         show()
 
         session.emulator.write(osc52)
+        compose.waitForIdle()
+
+        assertThat(clipboardText()).isNull()
+    }
+
+    @Test
+    fun `a remote asking for the clipboard is refused in the frames before the screen knows it is locked`() {
+        locked = false
+        lockedNow = { true }
+        show()
+
+        session.emulator.write(osc52)
+        compose.waitForIdle()
+        Thread.sleep(300)
         compose.waitForIdle()
 
         assertThat(clipboardText()).isNull()
