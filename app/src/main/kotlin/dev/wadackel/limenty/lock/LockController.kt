@@ -33,6 +33,8 @@ class LockController(
     private val scope: CoroutineScope,
     private val clock: () -> Long,
     private val lockAfterMillis: () -> Long,
+    /** Every time the app is locked, including when it already was: what holds secrets drops them. */
+    private val onLock: () -> Unit = {},
     private val onLocked: (LockReason) -> Unit = {},
 ) {
     private val _locked = MutableStateFlow(false)
@@ -68,7 +70,12 @@ class LockController(
     fun onForeground(deviceSecure: Boolean) {
         // The app's own authentication sheet stops and restarts the activity on some devices, and
         // counting that as leaving would lock the app under the sheet that was opened to unlock it.
-        if (promptsOpen > 0) return
+        if (promptsOpen > 0) {
+            // Back under the sheet: not counted, but no longer away either, or the unlock the sheet
+            // is for would count its time from when the app was left.
+            leftAt = null
+            return
+        }
         timer?.cancel()
         timer = null
         followScreenLock(deviceSecure)
@@ -155,6 +162,9 @@ class LockController(
 
     private fun lock(reason: LockReason) {
         epoch += 1
+        // Also when already locked: an unlock in flight began under that lock, and it must not be
+        // allowed to publish what it opened over this one.
+        onLock()
         timer?.cancel()
         timer = null
         if (_locked.value) return

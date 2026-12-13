@@ -59,10 +59,13 @@ class AppLock(
 ) {
     private val log = TermLog.logger(LogTags.LIFECYCLE)
 
-    private val controller = LockController(scope, clock, lockAfterMillis) { reason ->
-        credentials.lock()
-        log.i("lock.locked", "reason" to reason.logName)
-    }
+    private val controller = LockController(
+        scope = scope,
+        clock = clock,
+        lockAfterMillis = lockAfterMillis,
+        onLock = credentials::lock,
+        onLocked = { reason -> log.i("lock.locked", "reason" to reason.logName) },
+    )
 
     val locked: StateFlow<Boolean> = controller.locked
     val foregrounds: StateFlow<Int> = controller.foregrounds
@@ -132,6 +135,7 @@ class AppLock(
         automatic: Boolean = false,
     ) {
         if (!automatic) screenIsOff = false
+        val since: Int
         synchronized(waiters) {
             if (screenIsOff && locked.value) {
                 scope.launch(Dispatchers.Main.immediate) { onCancelled(false) }
@@ -144,10 +148,13 @@ class AppLock(
             waiters += Waiter(onUnlocked, onCancelled)
             if (running) return
             running = true
+            // Read with the decision to unlock, not when the coroutine gets to run: a lock in
+            // between is the later fact.
+            since = controller.epoch
         }
         scope.launch {
             val outcome = try {
-                unlock()
+                unlock(since)
             } catch (failure: Exception) {
                 log.e(failure, "lock.unlockFailed")
                 Outcome.Stayed(byUser = false)
@@ -167,8 +174,7 @@ class AppLock(
         }
     }
 
-    private suspend fun unlock(): Outcome {
-        val since = controller.epoch
+    private suspend fun unlock(since: Int): Outcome {
         var via = "window"
         var result = withContext(Dispatchers.IO) { credentials.unlock() }
         if (result == UnlockResult.NeedsAuthentication) {
