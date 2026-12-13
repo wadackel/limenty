@@ -40,7 +40,11 @@ class DeviceAuthentication : TestRule {
         fun authenticate() {
             requireEmulator()
             var said = ""
-            if (!isSecure) said = shell("locksettings set-pin $pin")
+            if (!isSecure) {
+                // The CI image ships with the lock screen disabled, which refuses a credential.
+                shell("locksettings set-disabled false")
+                said = shell("sh -c 'locksettings set-pin $pin 2>&1'")
+            }
             check(isSecure) {
                 "the emulator has no screen lock and one could not be set: locksettings said '${said.trim()}', " +
                     "get-disabled '${shell("locksettings get-disabled").trim()}', " +
