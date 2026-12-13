@@ -120,6 +120,14 @@ fun HostListScreen(
     var pendingDeletion by remember { mutableStateOf<HostProfile?>(null) }
     var menuFor by remember { mutableStateOf<HostProfile?>(null) }
     val connected = { host: HostProfile -> statusOf(host) == HostStatus.Connected }
+    // What was open when the app locked is closed with it: a menu or a confirmation left standing
+    // would be answerable by whoever picks the phone up.
+    LaunchedEffect(locked) {
+        if (locked) {
+            menuFor = null
+            pendingDeletion = null
+        }
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(revealHostId, hosts) {
         val target = revealHostId ?: return@LaunchedEffect
@@ -235,11 +243,11 @@ fun HostListScreen(
             onDismiss = { menuFor = null },
             onEdit = {
                 menuFor = null
-                onEdit(host)
+                ask { onEdit(host) }
             },
             onDisconnect = {
                 menuFor = null
-                onDisconnect(host)
+                ask { onDisconnect(host) }
             },
             onDelete = {
                 menuFor = null
@@ -264,8 +272,8 @@ fun HostListScreen(
                 LimentyTextButton(
                     label = "Delete",
                     onClick = {
-                        onDelete(host)
                         pendingDeletion = null
+                        ask { onDelete(host) }
                     },
                     color = LimentyColors.Danger,
                 )

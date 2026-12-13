@@ -88,11 +88,20 @@ class AppLock(
     private val waiters = ArrayList<Waiter>()
     private var running = false
 
+    /**
+     * The screen went off and the app has not come back since. The activity is still resumed for a
+     * moment after the broadcast, and a request made then would open the lock the broadcast just
+     * closed, whenever the device had authenticated in the last minute.
+     */
+    @Volatile
+    private var screenIsOff = false
+
     fun start() {
         controller.start(deviceSecure())
     }
 
     fun onForeground() {
+        screenIsOff = false
         _hasScreenLock.value = deviceSecure().also { controller.onForeground(it) }
         // The screen lock may have been set or removed while the app was away, and a key lost to that
         // is deleted along with its passwords as soon as it is seen rather than at the next connection.
@@ -103,16 +112,31 @@ class AppLock(
 
     fun onBackground() = controller.onBackground()
 
-    fun onScreenOff() = controller.onScreenOff()
+    fun onScreenOff() {
+        screenIsOff = true
+        controller.onScreenOff()
+    }
 
     /**
      * Runs [onUnlocked] once the app is unlocked, on the main thread: at once when it already is,
      * otherwise after trying the key and, if the device has not just authenticated, the system's
      * sheet. [onCancelled] runs instead when it stays locked, with whether a person said no. A
      * request made while another is in flight joins it, so one sheet answers both.
+     *
+     * A request the app makes on its own ([automatic]) is not made between the screen going off and
+     * the app coming back; one a press makes is, since the screen being pressed is on.
      */
-    fun requestUnlock(onUnlocked: () -> Unit = {}, onCancelled: (byUser: Boolean) -> Unit = {}) {
+    fun requestUnlock(
+        onUnlocked: () -> Unit = {},
+        onCancelled: (byUser: Boolean) -> Unit = {},
+        automatic: Boolean = false,
+    ) {
+        if (!automatic) screenIsOff = false
         synchronized(waiters) {
+            if (screenIsOff && locked.value) {
+                scope.launch(Dispatchers.Main.immediate) { onCancelled(false) }
+                return
+            }
             if (!locked.value) {
                 scope.launch(Dispatchers.Main.immediate) { onUnlocked() }
                 return
@@ -144,6 +168,7 @@ class AppLock(
     }
 
     private suspend fun unlock(): Outcome {
+        val since = controller.epoch
         var via = "window"
         var result = withContext(Dispatchers.IO) { credentials.unlock() }
         if (result == UnlockResult.NeedsAuthentication) {
@@ -159,21 +184,34 @@ class AppLock(
         }
         return when (result) {
             is UnlockResult.Opened -> {
-                controller.unlock()
-                log.i("lock.unlocked", "via" to via, "passwords" to result.count)
-                Outcome.Unlocked
+                if (controller.unlock(since)) {
+                    log.i("lock.unlocked", "via" to via, "passwords" to result.count)
+                    Outcome.Unlocked
+                } else {
+                    superseded()
+                }
             }
             UnlockResult.NoScreenLock -> {
-                controller.unlock()
-                log.i("lock.unlocked", "via" to "noScreenLock")
-                Outcome.Unlocked
+                if (controller.unlock(since)) {
+                    log.i("lock.unlocked", "via" to "noScreenLock")
+                    Outcome.Unlocked
+                } else {
+                    superseded()
+                }
             }
+            UnlockResult.Relocked -> superseded()
             // Authenticated, and the key still refused: staying locked is the only safe answer.
             UnlockResult.NeedsAuthentication, UnlockResult.Failed -> {
                 log.w("lock.unlockRefused", "via" to via)
                 Outcome.Stayed(byUser = false)
             }
         }
+    }
+
+    /** The app was locked again while it was being unlocked, and the later fact stands. */
+    private fun superseded(): Outcome {
+        log.i("lock.unlockSuperseded")
+        return Outcome.Stayed(byUser = false)
     }
 
     private suspend fun authenticate(): Authentication {

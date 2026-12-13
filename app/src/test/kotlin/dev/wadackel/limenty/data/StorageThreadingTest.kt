@@ -75,7 +75,7 @@ class StorageThreadingTest {
     }
 
     @Test
-    fun `a stored password is decrypted away from the thread that asked for it`() = runBlocking {
+    fun `a stored password that cannot be read is reported away from the thread that asked for it`() = runBlocking {
         // Seeded directly, because the Keystore this would normally come from does not exist
         // under Robolectric — which also means the read fails, and the failure is the record
         // carrying the thread that attempted it.

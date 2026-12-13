@@ -178,18 +178,64 @@ class LockControllerTest {
     }
 
     @Test
-    fun `unlocking again after a lock under the sheet does not lock a second time`() = runTest {
-        val app = fixture(LockAfter.Immediately)
+    fun `the screen going off while the key is being opened keeps the app locked`() = runTest {
+        val app = fixture()
+        app.controller.start(deviceSecure = true)
+        val before = app.controller.epoch
+
+        app.controller.onScreenOff()
+        val unlocked = app.controller.unlock(since = before)
+
+        assertThat(unlocked).isFalse()
+        assertThat(app.controller.locked.value).isTrue()
+    }
+
+    @Test
+    fun `an unlock that began after the last lock is accepted`() = runTest {
+        val app = fixture()
+        app.controller.start(deviceSecure = true)
+        app.controller.onScreenOff()
+
+        assertThat(app.controller.unlock(since = app.controller.epoch)).isTrue()
+        assertThat(app.controller.locked.value).isFalse()
+    }
+
+    @Test
+    fun `an unlock that lands after the app was left still locks once the chosen time has passed`() = runTest {
+        val app = fixture()
         app.controller.start(deviceSecure = true)
 
-        app.controller.beginPrompt()
         app.controller.onBackground()
-        app.controller.onForeground(deviceSecure = true)
         app.controller.unlock()
-        app.controller.endPrompt()
+        app.pass(fiveMinutes)
 
-        assertThat(app.controller.locked.value).isFalse()
-        assertThat(app.reasons).containsExactly(LockReason.Start)
+        assertThat(app.controller.locked.value).isTrue()
+        assertThat(app.reasons).contains(LockReason.Background)
+    }
+
+    @Test
+    fun `an unlock that lands after the app was left counts the time from when it was left`() = runTest {
+        val app = fixture()
+        app.controller.start(deviceSecure = true)
+        app.controller.onBackground()
+        app.pass(fiveMinutes - 1_000)
+
+        app.controller.unlock()
+        app.pass(1_000)
+
+        assertThat(app.controller.locked.value).isTrue()
+    }
+
+    @Test
+    fun `an unlock that lands after the app was left with immediately locks at once`() = runTest {
+        val app = fixture(LockAfter.Immediately)
+        app.controller.start(deviceSecure = true)
+        app.controller.onBackground()
+
+        val unlocked = app.controller.unlock()
+
+        assertThat(unlocked).isFalse()
+        assertThat(app.controller.locked.value).isTrue()
     }
 
     @Test
