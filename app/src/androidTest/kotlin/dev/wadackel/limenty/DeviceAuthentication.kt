@@ -62,8 +62,7 @@ class DeviceAuthentication : TestRule {
         /** Standard output and standard error of [command], for saying what a failure was. */
         private fun shellWithErrors(command: String): String {
             val streams = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRwe(command)
-            // The three are standard output, standard input and standard error, in that order.
-            // Stdin first: a command that waits on it never ends, and with it the whole suite.
+            // Standard output, standard input and standard error, in that order.
             streams[1].close()
             val err = StringBuilder()
             val reader = Thread { err.append(ParcelFileDescriptor.AutoCloseInputStream(streams[2]).use { it.readBytes().toString(Charsets.UTF_8) }) }
