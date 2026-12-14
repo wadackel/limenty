@@ -127,8 +127,13 @@ screen is laid out for the cover; above it, for the inner display.
   On both, the session's meta line and `Resume ›` sit under the preview, never over it: the preview
   is what is being resumed, and a label on its corner covered part of it. The state is not said
   twice — a chip beside `···` read as part of the menu, and a lighter card repeated the preview.
-- **Settings.** Cover: an index (Appearance, Keyboard & key bar, Gestures, Keep screen awake, About),
+- **Settings.** Cover: an index (Appearance, Keyboard & key bar, Gestures, Keep screen awake, Lock after, About),
   each row showing its current value, opening a sub-screen. Inner: the index on the left, the
   selected sub-screen on the right in a floating pane. Fourteen gesture bindings and three pickers on
   one scrolling page were too long to find anything in; Android's settings guidance puts sub-screens
   at fifteen or more settings.
+- **Locked host list.** The names, addresses, status dot and uptime stay; each session preview is
+  bars at 16% of the theme's foreground on the theme's background, with a small lock glyph at its
+  top right, and `Unlock ›` where `Resume ›` was. The bars come from the host id and never from the
+  session, so they say nothing of what is running. Pressing anything asks to unlock; on success the
+  bars fade to the preview over 220 ms (no fade when animations are off).

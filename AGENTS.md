@@ -11,7 +11,8 @@ data — the owner's saved hosts and their credentials with it. On the phone the
 is a real loss and they have to type a password back in.
 
 ```sh
-tools/emu start                 # then
+tools/emu start                 # stops at the PIN (1234) after a restart; see docs/development.md
+                                # then
 tools/app itest                 # refuses anything that is not an emulator
 ```
 

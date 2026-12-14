@@ -153,6 +153,17 @@ class LongNameScreenshotsTest {
     }
 
     @Test
+    fun `a long host name and hostname on the locked host list on the cover display`() {
+        save(show { HostList(selectedHostId = null, locked = true) }, "host-list-locked-folded")
+    }
+
+    @Test
+    @Config(qualifiers = UNFOLDED)
+    fun `a long host name and hostname on the locked host list and its detail on the unfolded display`() {
+        save(show { HostList(selectedHostId = longHost.id, locked = true) }, "host-detail-locked-unfolded")
+    }
+
+    @Test
     fun `long keys bound to a gesture on the cover display`() {
         save(show { Settings(SettingsSection.Gestures, gesturePreferences) }, "gestures-folded")
     }
@@ -169,6 +180,28 @@ class LongNameScreenshotsTest {
         compose.onAllNodesWithText("Swipe left")[0].performClick()
         compose.waitForIdle()
         save(Screenshots.capture(compose, compose.onNode(isDialog())), "gesture-picker-folded")
+    }
+
+    @Test
+    fun `a long user and host in the password prompt of a lost password on the cover display`() {
+        save(
+            show {
+                Box(Modifier.fillMaxSize().background(LimentyColors.Bg)) {
+                    PasswordPromptOverlay(
+                        account = "${longHost.username}@${longHost.hostname}",
+                        keepsPassword = true,
+                        rejected = false,
+                        lost = true,
+                        noScreenLock = true,
+                        password = "",
+                        onPasswordChange = {},
+                        onConnect = {},
+                        onBack = {},
+                    )
+                }
+            },
+            "password-prompt-lost-folded",
+        )
     }
 
     @Test
@@ -261,12 +294,16 @@ class LongNameScreenshotsTest {
     }
 
     @Composable
-    private fun HostList(selectedHostId: String?) {
+    private fun HostList(selectedHostId: String?, locked: Boolean = false) {
         HostListScreen(
             hosts = listOf(longHost, shortHost),
             statusOf = { if (it.id == longHost.id) HostStatus.Connected else HostStatus.Disconnected },
             previewOf = {
-                if (it.id == longHost.id) SessionPreview(lines = listOf("ada@build ~", "❯"), meta = "$LONG_TITLE · 14m") else null
+                when {
+                    it.id != longHost.id -> null
+                    locked -> SessionPreview(lines = emptyList(), meta = "14m")
+                    else -> SessionPreview(lines = listOf("ada@build ~", "❯"), meta = "$LONG_TITLE · 14m")
+                }
             },
             palette = TerminalPalette.Default,
             mono = typefaces.family(TerminalFont.byId(TerminalTypography().fontId)),
@@ -281,6 +318,7 @@ class LongNameScreenshotsTest {
             onOpenSettings = {},
             selectedHostId = selectedHostId,
             onSelectHost = {},
+            locked = locked,
         )
     }
 

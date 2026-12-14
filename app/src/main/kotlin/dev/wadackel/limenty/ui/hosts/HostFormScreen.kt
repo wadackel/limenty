@@ -87,6 +87,11 @@ fun HostFormScreen(
     passwordKept: Boolean,
     onSave: (HostProfile, forgetPassword: Boolean) -> Unit,
     onCancel: () -> Unit,
+    /**
+     * Whether the device has a secure screen lock, which is what a kept password is bound to. Without
+     * one nothing can be kept, so the form says so and shows, and saves, `Ask every time`.
+     */
+    screenLock: Boolean = true,
     /** What the last save came to, when it was not simply done. Null while nothing has gone wrong. */
     notice: String? = null,
     /** The server on this network a new host is being added from, if it came from the list. */
@@ -99,7 +104,7 @@ fun HostFormScreen(
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var hostname by remember { mutableStateOf(initial?.hostname ?: discovered?.name.orEmpty()) }
     var username by remember { mutableStateOf(initial?.username.orEmpty()) }
-    var keepsPassword by remember { mutableStateOf(initial?.keepsPassword ?: true) }
+    var keepsPassword by remember(screenLock) { mutableStateOf(screenLock && (initial?.keepsPassword ?: true)) }
     var forgetPassword by remember { mutableStateOf(false) }
     var port by remember { mutableStateOf(initialPort.toString()) }
     var advancedOpen by remember { mutableStateOf(initialPort != HostProfile.DEFAULT_PORT) }
@@ -184,8 +189,13 @@ fun HostFormScreen(
                     SectionHeading("Password")
                     PasswordOption(
                         title = "Keep it once it works",
-                        description = "Typed when you connect, and kept on this device after it signs in.",
+                        description = if (screenLock) {
+                            "Typed when you connect, and kept on this device after it signs in."
+                        } else {
+                            "Needs a screen lock on this device."
+                        },
                         selected = keepsPassword,
+                        enabled = screenLock,
                         onSelect = { keepsPassword = true },
                     )
                     PasswordOption(
@@ -194,6 +204,13 @@ fun HostFormScreen(
                         selected = !keepsPassword,
                         onSelect = { keepsPassword = false },
                     )
+                    if (!screenLock) {
+                        Text(
+                            "Set a screen lock in Android settings to keep passwords. Limenty locks with it.",
+                            style = LimentyText.Secondary,
+                            color = LimentyColors.Text3,
+                        )
+                    }
                     // Only under Keep: under Ask the save deletes the password whatever is pressed,
                     // and the option beside it already says nothing is ever kept.
                     if (passwordKept && keepsPassword) {
@@ -291,6 +308,7 @@ private fun PasswordOption(
     description: String,
     selected: Boolean,
     onSelect: () -> Unit,
+    enabled: Boolean = true,
 ) {
     Column(
         modifier = Modifier
@@ -298,11 +316,19 @@ private fun PasswordOption(
             .clip(LimentyShapes.Surface)
             .background(LimentyColors.Surface)
             .selectedRing(selected)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
             .padding(LimentySpacing.SurfacePadding),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(title, style = LimentyText.Body, color = if (selected) LimentyColors.Accent else LimentyColors.Text)
+        Text(
+            title,
+            style = LimentyText.Body,
+            color = when {
+                !enabled -> LimentyColors.Text3
+                selected -> LimentyColors.Accent
+                else -> LimentyColors.Text
+            },
+        )
         Text(description, style = LimentyText.Secondary, color = LimentyColors.Text3)
     }
 }

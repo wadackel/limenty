@@ -14,8 +14,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,6 +32,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.wadackel.limenty.AppContainer
 import dev.wadackel.limenty.BuildConfig
 import dev.wadackel.limenty.core.common.log.LogTags
@@ -54,9 +64,13 @@ import dev.wadackel.limenty.log.AppLogging
 import dev.wadackel.limenty.service.SessionKeepAliveService
 import dev.wadackel.limenty.ui.about.AboutSection
 import dev.wadackel.limenty.ui.about.BuildInfo
+import dev.wadackel.limenty.ui.components.InputCover
+import dev.wadackel.limenty.ui.components.LocalAppLocked
+import dev.wadackel.limenty.ui.components.withheldWhen
 import dev.wadackel.limenty.ui.hosts.HostFormScreen
 import dev.wadackel.limenty.ui.hosts.HostListScreen
 import dev.wadackel.limenty.ui.hosts.HostStatus
+import dev.wadackel.limenty.ui.hosts.rememberLockedPreview
 import dev.wadackel.limenty.ui.hosts.rememberSessionPreview
 import dev.wadackel.limenty.ui.settings.KeyBarSettingsScreen
 import dev.wadackel.limenty.ui.settings.SettingsScreen
@@ -67,6 +81,7 @@ import dev.wadackel.limenty.ui.terminal.PasswordPromptContext
 import dev.wadackel.limenty.ui.terminal.TerminalScreen
 import dev.wadackel.limenty.ui.theme.LimentyMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -192,6 +207,14 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
         mutableStateOf<Destination>(Destination.Hosts)
     }
     var selectedHostId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Whether the soft keyboard was up when the app was last in front, for the terminal to bring it
+    // back after an unlock. Only updated while the window has focus: leaving closes the keyboard
+    // before the lock arrives, and what matters is the state from before.
+    var keyboardWasOpen by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    // The host a cancelled unlock came from, to be brought into view on the cover display's list.
+    var revealHostId by remember { mutableStateOf<String?>(null) }
 
     val hosts by container.hosts.hosts.collectAsState()
     val preferences by container.settings.values.collectAsState()
@@ -202,6 +225,13 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
     val awaitingPassword by container.awaitingPassword.collectAsState()
     val lanServices by container.lan.services.collectAsState()
     val lanSettled by container.lan.settled.collectAsState()
+    val locked by container.lock.locked.collectAsState()
+    LaunchedEffect(imeVisible, windowFocused, locked) {
+        if (windowFocused && !locked) keyboardWasOpen = imeVisible
+    }
+    val foregrounds by container.lock.foregrounds.collectAsState()
+    val hasScreenLock by container.lock.hasScreenLock.collectAsState()
+    val lostPasswords by container.hosts.lostPasswords.collectAsState()
 
     // An unexpected disconnect is the failure most likely to be reported from a device nobody was
     // watching — a fold, a network handoff — and it does not crash, so nothing would otherwise be
@@ -265,7 +295,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
      * Starts a connection with [typedPassword] if there is one, else with what the host has kept,
      * else asks first: nothing is dialled until there is a non-empty password to dial with.
      */
-    fun startConnect(session: TerminalSession, host: HostProfile, typedPassword: String?) {
+    fun startConnect(session: TerminalSession, host: HostProfile, typedPassword: String?, afterUnlock: Boolean = false) {
         // The screen changes first and the password is read afterwards: reading it decrypts
         // through the Keystore, and doing that before the navigation put a key operation between
         // the tap and the terminal appearing. The session shows its connecting overlay meanwhile.
@@ -277,6 +307,29 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                     container.hosts.passwordFor(host.id).also { fromStore = true }
                 }
                 when (choice) {
+                    // The app locked between the press and here. Nothing is dialled and nothing is
+                    // asked: unlocking decides again with what the unlock opened, and a cancel
+                    // closes the session that was only opened for this.
+                    PasswordChoice.Locked -> {
+                        if (afterUnlock && !container.lock.locked.value) {
+                            // Unlocked, and the store still says locked: asking is the only way on that
+                            // dials nothing, and looping would never end. Locked again is a different
+                            // thing, and unlocking is the answer to it.
+                            log.w("password.ask", "host" to host.displayName, "reason" to "locked")
+                            if (container.connections.session(session.id) != null) container.awaitPassword(session.id)
+                            return@launch
+                        }
+                        container.lock.requestUnlock(
+                            onUnlocked = { startConnect(session, host, typedPassword, afterUnlock = true) },
+                            onCancelled = {
+                                closeSession(session.id)
+                                destination = Destination.Hosts
+                            },
+                            // Not a press: the press was answered, and this is the app carrying on.
+                            automatic = true,
+                        )
+                        return@launch
+                    }
                     is PasswordChoice.Ask -> {
                         log.i("password.ask", "host" to host.displayName, "reason" to choice.reason.logName)
                         // Not marked for a session that was closed meanwhile: nobody would clear it.
@@ -353,6 +406,69 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
     // excluded too, where Back means backgrounding the app rather than going anywhere.
     // Settings registers its own handler too, for the folded display's step from a section back to
     // the index; that one is composed later and so is asked first.
+    fun deleteHost(host: HostProfile) {
+        sessions.firstOrNull { it.hostId == host.id }
+            ?.let { closeSession(it.id) }
+        scope.launch {
+            // The trusted key goes only once the profile is actually gone: taking
+            // it from a host that is still in the list would make the next
+            // connection ask about a fingerprint already accepted for it.
+            container.hosts.delete(host.id)
+                .onFailure {
+                    container.report(
+                        "Could not delete this host. It is still on this device.",
+                    )
+                }
+                .onSuccess {
+                    // The key belongs to the machine rather than the profile, so
+                    // it stays while another profile — another user on the same
+                    // host, say — still connects there. The delete dialog says so.
+                    val stillReached = container.hosts.hosts.value.orEmpty()
+                        .sharingTrustedKeyWith(host).isNotEmpty()
+                    if (stillReached) return@onSuccess
+                    container.knownHosts.forget(host.hostname, host.port).onFailure {
+                        container.report(
+                            "Deleted this host, but its trusted key is still on this " +
+                                "device and will be used if you add the host again.",
+                        )
+                    }
+                }
+        }
+    }
+
+    /**
+     * Runs [action] now when the app is open, and otherwise asks for the device's authentication
+     * first and runs it once it is given. Cancelling leaves everything as it was.
+     *
+     * The one door every press that reaches a host, a password or a setting goes through, so that
+     * there is no second path to forget while the app is locked.
+     */
+    fun unlockThen(action: () -> Unit) {
+        if (container.lock.locked.value) container.lock.requestUnlock(onUnlocked = action) else action()
+    }
+
+    // The sheet is asked for at once when the app comes to the front locked, and again on each
+    // return, but not again after being cancelled: the list behind it is the answer to a cancel.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(locked, foregrounds) {
+        if (!locked) return@LaunchedEffect
+        // The sheet cannot be shown until the activity is resumed, and the composition starts first.
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        container.lock.requestUnlock(onCancelled = { byUser ->
+            if (!byUser) return@requestUnlock
+            // A terminal never stays up locked: it goes back to the list with its host selected on the
+            // unfolded display and brought into view on the cover display, and any other screen
+            // leaves for the list too, keeping what it held until the app is opened again.
+            (destination as? Destination.Terminal)?.let { terminal ->
+                container.connections.session(terminal.sessionId)?.let { session ->
+                    selectedHostId = session.hostId
+                    revealHostId = session.hostId
+                }
+            }
+            destination = Destination.Hosts
+        }, automatic = true)
+    }
+
     BackHandler(
         enabled = destination is Destination.Settings ||
             destination is Destination.HostForm ||
@@ -374,246 +490,245 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
     // Position and opacity only. The terminal reports every size change to the remote, so a
     // transition that animated size would redraw tmux and nvim on each screen change; every
     // destination fills the same box, which keeps the size constant throughout.
-    AnimatedContent(
-        targetState = destination,
-        contentKey = { if (it is Destination.Settings) Destination.Settings::class else it },
-        transitionSpec = {
-            if (targetState.isScreenOf(initialState)) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else {
-                val forward = targetState.stepsInFrom(initialState)
-                val enterFrom: (Int) -> Int = { width -> if (forward) width else -width }
-                val exitTo: (Int) -> Int = { width -> if (forward) -width else width }
-                (slideInHorizontally(tween(LimentyMotion.TRANSITION_MILLIS), enterFrom) + fadeIn(tween(LimentyMotion.TRANSITION_MILLIS)))
-                    .togetherWith(
-                        slideOutHorizontally(tween(LimentyMotion.TRANSITION_MILLIS), exitTo) + fadeOut(tween(LimentyMotion.TRANSITION_MILLIS)),
-                    )
-            }
-        },
-        label = "destination",
-    ) { current ->
-        when (current) {
-            // Withheld until the file has been read: an empty list drawn first shows the
-            // "no hosts yet" state over hosts that are one frame away.
-            is Destination.Hosts -> {
-                hosts?.let { stored ->
-                    HostListScreen(
-                        hosts = stored,
-                        statusOf = ::statusOf,
-                        previewOf = { host -> sessionOf(host)?.let { rememberSessionPreview(it) } },
-                        palette = settings.palette,
-                        mono = container.typefaces.family(
-                            TerminalFont.byId(settings.typography.fontId),
-                        ),
-                        found = lanServices.notSaved(stored),
-                        absent = { host -> host.lan && lanSettled && lanServices.none { it.name == host.hostname } },
-                        onConnect = ::connect,
-                        onAddFound = { destination = Destination.HostForm(null, it) },
-                        onEdit = { destination = Destination.HostForm(it.id) },
-                        onDelete = { host ->
-                            sessions.firstOrNull { it.hostId == host.id }
-                                ?.let { closeSession(it.id) }
-                            scope.launch {
-                                // The trusted key goes only once the profile is actually gone: taking
-                                // it from a host that is still in the list would make the next
-                                // connection ask about a fingerprint already accepted for it.
-                                container.hosts.delete(host.id)
-                                    .onFailure {
-                                        container.report(
-                                            "Could not delete this host. It is still on this device.",
-                                        )
+    CompositionLocalProvider(LocalAppLocked provides locked) {
+        AnimatedContent(
+            targetState = destination,
+            contentKey = { if (it is Destination.Settings) Destination.Settings::class else it },
+            transitionSpec = {
+                if (targetState.isScreenOf(initialState)) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    val forward = targetState.stepsInFrom(initialState)
+                    val enterFrom: (Int) -> Int = { width -> if (forward) width else -width }
+                    val exitTo: (Int) -> Int = { width -> if (forward) -width else width }
+                    (slideInHorizontally(tween(LimentyMotion.TRANSITION_MILLIS), enterFrom) + fadeIn(tween(LimentyMotion.TRANSITION_MILLIS)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(LimentyMotion.TRANSITION_MILLIS), exitTo) + fadeOut(tween(LimentyMotion.TRANSITION_MILLIS)),
+                        )
+                }
+            },
+            label = "destination",
+        ) { current ->
+            // Per screen rather than for the shell: a screen leaving after a cancel is still on
+            // screen, and still under the lock.
+            val covered = locked && current !is Destination.Hosts && current !is Destination.Terminal
+            Box(Modifier.fillMaxSize().withheldWhen(covered)) {
+                when (current) {
+                    // Withheld until the file has been read: an empty list drawn first shows the
+                    // "no hosts yet" state over hosts that are one frame away.
+                    is Destination.Hosts -> {
+                        hosts?.let { stored ->
+                            HostListScreen(
+                                hosts = stored,
+                                statusOf = ::statusOf,
+                                // Not composed at all for a locked app, rather than composed and hidden: the
+                                // session's screen and title are never read while there is no one to show them to.
+                                previewOf = { host ->
+                                    sessionOf(host)?.let { if (locked) rememberLockedPreview(it) else rememberSessionPreview(it) }
+                                },
+                                palette = settings.palette,
+                                mono = container.typefaces.family(
+                                    TerminalFont.byId(settings.typography.fontId),
+                                ),
+                                found = lanServices.notSaved(stored),
+                                absent = { host -> host.lan && lanSettled && lanServices.none { it.name == host.hostname } },
+                                onConnect = ::connect,
+                                onAddFound = { destination = Destination.HostForm(null, it) },
+                                onEdit = { destination = Destination.HostForm(it.id) },
+                                onDelete = { host -> unlockThen { deleteHost(host) } },
+                                onDisconnect = { host ->
+                                    unlockThen {
+                                        sessions.firstOrNull { it.hostId == host.id }
+                                            ?.let { closeSession(it.id) }
                                     }
-                                    .onSuccess {
-                                        // The key belongs to the machine rather than the profile, so
-                                        // it stays while another profile — another user on the same
-                                        // host, say — still connects there. The delete dialog says so.
-                                        val stillReached = container.hosts.hosts.value.orEmpty()
-                                            .sharingTrustedKeyWith(host).isNotEmpty()
-                                        if (stillReached) return@onSuccess
-                                        container.knownHosts.forget(host.hostname, host.port).onFailure {
-                                            container.report(
-                                                "Deleted this host, but its trusted key is still on this " +
-                                                    "device and will be used if you add the host again.",
-                                            )
+                                },
+                                onAdd = { destination = Destination.HostForm(null) },
+                                onOpenSettings = { destination = Destination.Settings() },
+                                selectedHostId = selectedHostId,
+                                onSelectHost = { selectedHostId = it },
+                                locked = locked,
+                                ask = ::unlockThen,
+                                revealHostId = revealHostId,
+                                onRevealed = { revealHostId = null },
+                            )
+                        }
+                    }
+                    is Destination.HostForm -> {
+                        var notice by remember { mutableStateOf<String?>(null) }
+                        // Read once, not in the composition body. The form is withheld until both arrive,
+                        // because it captures what it is first given: a profile that is merely still being
+                        // read would make an edit open as an add. Whether a password is kept is asked of
+                        // the store without decrypting it; no screen here ever reads the password itself.
+                        val stored by produceState<Pair<HostProfile?, Boolean>?>(
+                            // A new host has neither to wait for, and holding the form back a frame for
+                            // values that are known to be absent is a blank screen on every add.
+                            initialValue = if (current.hostId == null) null to false else null,
+                            key1 = current.hostId,
+                        ) {
+                            val hostId = current.hostId
+                            value = if (hostId == null) {
+                                null to false
+                            } else {
+                                container.hosts.host(hostId) to container.hosts.isPasswordKept(hostId)
+                            }
+                        }
+                        stored?.let { (existing, passwordKept) ->
+                            HostFormScreen(
+                                initial = existing,
+                                discovered = current.discovered,
+                                passwordKept = passwordKept,
+                                screenLock = hasScreenLock,
+                                onSave = { profile, forgetPassword ->
+                                    scope.launch {
+                                        when (val outcome = container.hosts.upsert(profile, forgetPassword)) {
+                                            is SaveOutcome.Saved -> destination = Destination.Hosts
+                                            is SaveOutcome.Failed -> {
+                                                notice = "Could not save this host: " +
+                                                    (outcome.cause.message ?: "unknown error")
+                                            }
                                         }
                                     }
-                            }
-                        },
-                        onDisconnect = { host ->
-                            sessions.firstOrNull { it.hostId == host.id }
-                                ?.let { closeSession(it.id) }
-                        },
-                        onAdd = { destination = Destination.HostForm(null) },
-                        onOpenSettings = { destination = Destination.Settings() },
-                        selectedHostId = selectedHostId,
-                        onSelectHost = { selectedHostId = it },
-                    )
-                }
-            }
-            is Destination.HostForm -> {
-                var notice by remember { mutableStateOf<String?>(null) }
-                // Read once, not in the composition body. The form is withheld until both arrive,
-                // because it captures what it is first given: a profile that is merely still being
-                // read would make an edit open as an add. Whether a password is kept is asked of
-                // the store without decrypting it; no screen here ever reads the password itself.
-                val stored by produceState<Pair<HostProfile?, Boolean>?>(
-                    // A new host has neither to wait for, and holding the form back a frame for
-                    // values that are known to be absent is a blank screen on every add.
-                    initialValue = if (current.hostId == null) null to false else null,
-                    key1 = current.hostId,
-                ) {
-                    val hostId = current.hostId
-                    value = if (hostId == null) {
-                        null to false
-                    } else {
-                        container.hosts.host(hostId) to container.hosts.isPasswordKept(hostId)
-                    }
-                }
-                stored?.let { (existing, passwordKept) ->
-                    HostFormScreen(
-                        initial = existing,
-                        discovered = current.discovered,
-                        passwordKept = passwordKept,
-                        onSave = { profile, forgetPassword ->
-                            scope.launch {
-                                when (val outcome = container.hosts.upsert(profile, forgetPassword)) {
-                                    is SaveOutcome.Saved -> destination = Destination.Hosts
-                                    is SaveOutcome.Failed -> {
-                                        notice = "Could not save this host: " +
-                                            (outcome.cause.message ?: "unknown error")
-                                    }
-                                }
-                            }
-                        },
-                        onCancel = { destination = Destination.Hosts },
-                        notice = notice,
-                    )
-                }
-            }
-            is Destination.Settings -> {
-                // The live destination while settings is still where the app is, because a change
-                // of section keeps this entry rather than composing a new one for the new value.
-                val live = destination
-                SettingsScreen(
-                    preferences = settings,
-                    typefaces = container.typefaces,
-                    section = if (live is Destination.Settings) live.section else current.section,
-                    // Its own Back step must stop with it: while it slides out under the key bar
-                    // editor it would otherwise catch a Back first and, unable to act, swallow it.
-                    active = live is Destination.Settings,
-                    // Only while settings is still where the app is: the screen stays composed
-                    // while it slides out, and a tap on its back arrow or a row then must not pull
-                    // the app back.
-                    onSelectSection = { section ->
-                        if (destination is Destination.Settings) destination = Destination.Settings(section)
-                    },
-                    onChange = { transform -> container.settings.update(transform) },
-                    onDrag = { transform -> container.settings.updateWithoutWriting(transform) },
-                    onBack = { destination = Destination.Hosts },
-                    onOpenKeyBar = { destination = Destination.KeyBar },
-                    onEditTheme = { id ->
-                        if (destination is Destination.Settings) destination = Destination.ThemeEditor(id)
-                    },
-                    version = BuildConfig.VERSION_NAME,
-                    about = {
-                        // Read off the main thread, and only once About is shown: the definitions
-                        // and the licence files come out of the APK, which is disk, and the section
-                        // draws its identity without waiting for them.
-                        val content by produceState<AboutContent?>(null) {
-                            value = withContext(Dispatchers.IO) { loadAboutContent(context) }
+                                },
+                                onCancel = { destination = Destination.Hosts },
+                                notice = notice,
+                            )
                         }
-                        AboutSection(
-                            build = BuildInfo(
-                                version = BuildConfig.VERSION_NAME,
-                                type = BuildConfig.BUILD_TYPE,
-                                commit = BuildConfig.GIT_COMMIT,
-                                dirty = BuildConfig.GIT_DIRTY,
-                            ),
-                            ownLicense = content?.ownLicense,
-                            notices = content?.notices,
-                            fontFamilyOf = { notice ->
-                                TerminalFont.All.firstOrNull { notice.isFont && it.displayName == notice.name }
-                                    ?.let(container.typefaces::family)
-                            },
-                        )
-                    },
-                    onSettled = { container.settings.flush() },
-                )
-            }
-            is Destination.KeyBar ->
-                KeyBarSettingsScreen(
-                    preferences = settings,
-                    onChange = container.settings::update,
-                    onBack = { destination = Destination.KeyBar.backTarget },
-                )
-            is Destination.ThemeEditor ->
-                ThemeEditorScreen(
-                    preferences = settings,
-                    themeId = current.themeId,
-                    typefaces = container.typefaces,
-                    onChange = container.settings::update,
-                    onDrag = container.settings::updateWithoutWriting,
-                    onSettled = { container.settings.flush() },
-                    // Only while the editor is still where the app is, like settings' own rows.
-                    onBack = { if (destination == current) destination = current.backTarget },
-                )
-            is Destination.Terminal -> {
-                val session = container.connections.session(current.sessionId)
-                if (session == null) {
-                    // Only when this is still where the app is. A reconnect gives the host a new
-                    // session and points `destination` at it while this entry stays composed for
-                    // the exit transition; unconditionally, the effect below then sent the app to
-                    // the host list and undid the navigation that had already happened.
-                    LaunchedEffect(current.sessionId) {
-                        if (destination == current) destination = Destination.Hosts
                     }
-                } else {
-                    val host = hosts?.firstOrNull { it.id == session.hostId }
-                    TerminalScreen(
-                        session = session,
-                        preferences = settings,
-                        typefaces = container.typefaces,
-                        onFontSizeChanged = { size ->
-                            container.settings.update { it.copy(typography = it.typography.withFontSize(size)) }
-                        },
-                        onKeySetSwitched = { delta -> container.settings.update { it.switchKeySet(delta) } },
-                        onBack = { destination = Destination.Hosts },
-                        passwordPrompt = PasswordPromptContext(
-                            account = host?.let { "${it.username}@${it.hostname}" }.orEmpty(),
-                            keepsPassword = host?.keepsPassword ?: true,
-                            awaiting = session.id in awaitingPassword,
-                        ),
-                        onConnectWithPassword = { password ->
-                            scope.launch {
-                                val latest = container.hosts.host(session.hostId)
-                                if (latest != null) connect(latest, typedPassword = password)
-                            }
-                        },
-                        onReconnect = {
-                            scope.launch {
-                                val host = container.hosts.host(session.hostId)
-                                if (host != null) {
-                                    container.connections.launchReconnect(
-                                        id = session.id,
-                                        hostId = host.id,
-                                        hostName = host.displayName,
-                                        columns = session.emulator.columns,
-                                        rows = session.emulator.rows,
-                                    ) { fresh ->
-                                        destination = Destination.Terminal(fresh.id)
-                                        startConnect(fresh, host, typedPassword = null)
-                                    }
+                    is Destination.Settings -> {
+                        // The live destination while settings is still where the app is, because a change
+                        // of section keeps this entry rather than composing a new one for the new value.
+                        val live = destination
+                        SettingsScreen(
+                            preferences = settings,
+                            typefaces = container.typefaces,
+                            section = if (live is Destination.Settings) live.section else current.section,
+                            // Its own Back step must stop with it: while it slides out under the key bar
+                            // editor it would otherwise catch a Back first and, unable to act, swallow it.
+                            active = live is Destination.Settings,
+                            // Only while settings is still where the app is: the screen stays composed
+                            // while it slides out, and a tap on its back arrow or a row then must not pull
+                            // the app back.
+                            onSelectSection = { section ->
+                                if (destination is Destination.Settings) destination = Destination.Settings(section)
+                            },
+                            onChange = { transform -> container.settings.update(transform) },
+                            onDrag = { transform -> container.settings.updateWithoutWriting(transform) },
+                            onBack = { destination = Destination.Hosts },
+                            onOpenKeyBar = { destination = Destination.KeyBar },
+                            onEditTheme = { id ->
+                                if (destination is Destination.Settings) destination = Destination.ThemeEditor(id)
+                            },
+                            version = BuildConfig.VERSION_NAME,
+                            about = {
+                                // Read off the main thread, and only once About is shown: the definitions
+                                // and the licence files come out of the APK, which is disk, and the section
+                                // draws its identity without waiting for them.
+                                val content by produceState<AboutContent?>(null) {
+                                    value = withContext(Dispatchers.IO) { loadAboutContent(context) }
                                 }
+                                AboutSection(
+                                    build = BuildInfo(
+                                        version = BuildConfig.VERSION_NAME,
+                                        type = BuildConfig.BUILD_TYPE,
+                                        commit = BuildConfig.GIT_COMMIT,
+                                        dirty = BuildConfig.GIT_DIRTY,
+                                    ),
+                                    ownLicense = content?.ownLicense,
+                                    notices = content?.notices,
+                                    fontFamilyOf = { notice ->
+                                        TerminalFont.All.firstOrNull { notice.isFont && it.displayName == notice.name }
+                                            ?.let(container.typefaces::family)
+                                    },
+                                )
+                            },
+                            onSettled = { container.settings.flush() },
+                        )
+                    }
+                    is Destination.KeyBar ->
+                        KeyBarSettingsScreen(
+                            preferences = settings,
+                            onChange = container.settings::update,
+                            onBack = { destination = Destination.KeyBar.backTarget },
+                        )
+                    is Destination.ThemeEditor ->
+                        ThemeEditorScreen(
+                            preferences = settings,
+                            themeId = current.themeId,
+                            typefaces = container.typefaces,
+                            onChange = container.settings::update,
+                            onDrag = container.settings::updateWithoutWriting,
+                            onSettled = { container.settings.flush() },
+                            // Only while the editor is still where the app is, like settings' own rows.
+                            onBack = { if (destination == current) destination = current.backTarget },
+                        )
+                    is Destination.Terminal -> {
+                        val session = container.connections.session(current.sessionId)
+                        if (session == null) {
+                            // Only when this is still where the app is. A reconnect gives the host a new
+                            // session and points `destination` at it while this entry stays composed for
+                            // the exit transition; unconditionally, the effect below then sent the app to
+                            // the host list and undid the navigation that had already happened.
+                            LaunchedEffect(current.sessionId) {
+                                if (destination == current) destination = Destination.Hosts
                             }
-                        },
-                        onCancelConnect = {
-                            closeSession(session.id)
-                            destination = Destination.Hosts
-                        },
-                        onNotice = container::report,
-                        modifier = modifier.fillMaxSize(),
-                    )
+                        } else {
+                            val host = hosts?.firstOrNull { it.id == session.hostId }
+                            TerminalScreen(
+                                session = session,
+                                preferences = settings,
+                                typefaces = container.typefaces,
+                                onFontSizeChanged = { size ->
+                                    container.settings.update { it.copy(typography = it.typography.withFontSize(size)) }
+                                },
+                                onKeySetSwitched = { delta -> container.settings.update { it.switchKeySet(delta) } },
+                                onBack = { destination = Destination.Hosts },
+                                passwordPrompt = PasswordPromptContext(
+                                    account = host?.let { "${it.username}@${it.hostname}" }.orEmpty(),
+                                    keepsPassword = host?.keepsPassword ?: true,
+                                    awaiting = session.id in awaitingPassword,
+                                    lost = session.hostId in lostPasswords,
+                                    noScreenLock = !hasScreenLock,
+                                ),
+                                locked = locked,
+                                isLocked = { container.lock.locked.value },
+                                // Whether the keyboard is raised again after unlocking is decided here, where
+                                // the setting is: it was open when the app was left, or the setting says it
+                                // always opens on coming back.
+                                reopenKeyboard = keyboardWasOpen || !settings.restoreKeyboardOnReturn,
+                                onConnectWithPassword = { password ->
+                                    scope.launch {
+                                        val latest = container.hosts.host(session.hostId)
+                                        if (latest != null) connect(latest, typedPassword = password)
+                                    }
+                                },
+                                onReconnect = {
+                                    scope.launch {
+                                        val host = container.hosts.host(session.hostId)
+                                        if (host != null) {
+                                            container.connections.launchReconnect(
+                                                id = session.id,
+                                                hostId = host.id,
+                                                hostName = host.displayName,
+                                                columns = session.emulator.columns,
+                                                rows = session.emulator.rows,
+                                            ) { fresh ->
+                                                destination = Destination.Terminal(fresh.id)
+                                                startConnect(fresh, host, typedPassword = null)
+                                            }
+                                        }
+                                    }
+                                },
+                                onCancelConnect = {
+                                    closeSession(session.id)
+                                    destination = Destination.Hosts
+                                },
+                                onNotice = container::report,
+                                modifier = modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 }
+                if (covered) CoverWhileLocked()
             }
         }
     }
@@ -637,7 +752,9 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
 
     // The trust prompt is drawn above whatever screen is showing, because the handshake it blocks
     // may well have been started from a different one.
-    pendingHostKey?.let { request ->
+    // Not while locked: a handshake started before the app locked would otherwise be answerable by
+    // whoever is holding the phone. It keeps waiting, on its own deadline, behind the lock.
+    pendingHostKey?.takeUnless { locked }?.let { request ->
         HostKeyOverlay(
             host = request.host,
             algorithm = request.key.algorithm,
@@ -695,4 +812,20 @@ internal fun KeyboardRestoreEffect(active: Boolean) {
         window.setSoftInputMode((window.attributes.softInputMode and SOFT_INPUT_MASK_STATE.inv()) or state)
         onDispose {}
     }
+}
+
+/**
+ * Settings, the forms and the editors keep what they hold when the app locks, and the sheet is not
+ * up yet — or was taken away by the system — for a moment after. Until the app is unlocked they take
+ * no input: this takes every touch, and the keyboard is not left in a field underneath.
+ */
+@Composable
+private fun CoverWhileLocked() {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+    }
+    InputCover()
 }

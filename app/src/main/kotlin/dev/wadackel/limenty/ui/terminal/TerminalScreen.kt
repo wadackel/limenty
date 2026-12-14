@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
@@ -28,6 +29,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -53,6 +56,7 @@ import dev.wadackel.limenty.data.TerminalPreferences
 import dev.wadackel.limenty.terminal.SelectionBounds
 import dev.wadackel.limenty.terminal.TerminalTypefaces
 import dev.wadackel.limenty.terminal.TerminalView
+import dev.wadackel.limenty.ui.components.RedactedCover
 import dev.wadackel.limenty.ui.theme.LimentyColors
 
 /** What the password prompt says about the host it asks for, and whether it is the first question. */
@@ -62,6 +66,10 @@ data class PasswordPromptContext(
     val keepsPassword: Boolean,
     /** The session was never dialled, because there was nothing to dial with. */
     val awaiting: Boolean,
+    /** The kept password was deleted because the device's screen lock changed. */
+    val lost: Boolean = false,
+    /** This device has no screen lock, so nothing can be kept however the host is set. */
+    val noScreenLock: Boolean = false,
 )
 
 /**
@@ -84,6 +92,15 @@ fun TerminalScreen(
     onCancelConnect: () -> Unit,
     onNotice: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * The app is locked: redacted bars stand in for the view and the key bar, nothing is composed
+     * that could take input or show the session, and the keyboard is closed.
+     */
+    locked: Boolean = false,
+    /** The lock as it is now, not as of the last composition: the collector below asks it per write. */
+    isLocked: () -> Boolean = { locked },
+    /** Bring the keyboard back once an unlock returns the terminal. */
+    reopenKeyboard: Boolean = false,
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
@@ -127,6 +144,8 @@ fun TerminalScreen(
     val leavePrompt = if (passwordPrompt.awaiting) onCancelConnect else onBack
     BackHandler(enabled = true) {
         when {
+            // Nothing in a locked terminal to close or leave but the terminal itself.
+            locked -> onBack()
             selectionActive -> {
                 terminalView?.selection = null
                 selectionActive = false
@@ -151,12 +170,34 @@ fun TerminalScreen(
     // Only while resumed: a session outlives this screen, and Android lets a background app write
     // the clipboard, so without the gate a remote could replace it while the user is elsewhere.
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(session, lifecycleOwner) {
+    val lockedNow by rememberUpdatedState(isLocked)
+    LaunchedEffect(session, lifecycleOwner, locked) {
+        // Resumed is not enough: the sheet over a locked terminal leaves the activity resumed, and a
+        // remote that wrote the clipboard then would hand the session to whoever holds the phone.
+        if (locked) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             session.clipboardWrites.collect { text ->
+                if (lockedNow()) return@collect
                 runCatching { copyToClipboard(context, text) }
                     .onFailure { log.w(it, "osc52.copyFailed", "length" to text.length) }
             }
+        }
+    }
+
+    // The keyboard is closed with the view it was typing into, and comes back with the next one only
+    // if it was open: the view is created again on unlock, and a focus request alone raises nothing.
+    val reopen by rememberUpdatedState(reopenKeyboard)
+    var reopenOnUnlock by remember { mutableStateOf(false) }
+    LaunchedEffect(locked) {
+        if (locked) {
+            reopenOnUnlock = true
+            keyboard?.hide()
+        }
+    }
+    LaunchedEffect(locked, terminalView) {
+        if (!locked && reopenOnUnlock && terminalView != null) {
+            reopenOnUnlock = false
+            if (reopen) terminalView?.showSoftKeyboard()
         }
     }
 
@@ -190,154 +231,174 @@ fun TerminalScreen(
     }
 
     Box(modifier = modifier.fillMaxSize().background(Color(preferences.palette.background))) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
-        ) {
-            // The toolbar shares this box with the view so the selection's position, which the view
-            // reports in its own pixels, places it without converting between coordinate systems.
-            Box(
+        // Not composed while locked, rather than composed and covered: a view that is there can be
+        // typed into, selected, and asked for its text, and none of that is the cover's to stop.
+        if (!locked) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(bottom = 12.dp),
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
             ) {
-                AndroidView(
-                    factory = { viewContext ->
-                        TerminalView(viewContext).apply {
-                            this.session = session
-                            palette = preferences.palette
-                            val font = TerminalFont.byId(preferences.typography.fontId)
-                            setTypefaces(typefaces.regular(font), typefaces.bold(font))
-                            refreshTypography(preferences.typography)
-                            allowPersonalizedLearning = preferences.allowPersonalizedLearning
-                            onInputEvents = { events -> pipeline.send(events) }
-                            gestures = preferences.gestures
-                            doubleTapDragZoom = preferences.doubleTapDragZoom
-                            arrowPad = preferences.arrowPad
-                            onMouseReport = { bytes -> session.send(bytes) }
-                            onGestureBehaviour = { behaviour ->
-                                when (behaviour) {
-                                    is GestureBehaviour.Paste ->
-                                        pasteFromClipboard(context)?.let { text ->
-                                            session.send(
-                                                PasteEncoder.encode(text, session.modes.value.bracketedPaste),
-                                            )
-                                        }
-                                    is GestureBehaviour.Copy ->
-                                        terminalView?.selectedText()
-                                            ?.takeIf { it.isNotEmpty() }
-                                            ?.let { copyToClipboard(context, it) }
-                                    else -> Unit
+                // The toolbar shares this box with the view so the selection's position, which the view
+                // reports in its own pixels, places it without converting between coordinate systems.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(bottom = 12.dp),
+                ) {
+                    AndroidView(
+                        factory = { viewContext ->
+                            TerminalView(viewContext).apply {
+                                this.session = session
+                                palette = preferences.palette
+                                val font = TerminalFont.byId(preferences.typography.fontId)
+                                setTypefaces(typefaces.regular(font), typefaces.bold(font))
+                                refreshTypography(preferences.typography)
+                                allowPersonalizedLearning = preferences.allowPersonalizedLearning
+                                onInputEvents = { events -> pipeline.send(events) }
+                                gestures = preferences.gestures
+                                doubleTapDragZoom = preferences.doubleTapDragZoom
+                                arrowPad = preferences.arrowPad
+                                onMouseReport = { bytes -> session.send(bytes) }
+                                onGestureBehaviour = { behaviour ->
+                                    when (behaviour) {
+                                        is GestureBehaviour.Paste ->
+                                            pasteFromClipboard(context)?.let { text ->
+                                                session.send(
+                                                    PasteEncoder.encode(text, session.modes.value.bracketedPaste),
+                                                )
+                                            }
+                                        is GestureBehaviour.Copy ->
+                                            terminalView?.selectedText()
+                                                ?.takeIf { it.isNotEmpty() }
+                                                ?.let { copyToClipboard(context, it) }
+                                        else -> Unit
+                                    }
                                 }
+                                this.onFontSizeChanged = onFontSizeChanged
+                                onSelectionChanged = { range ->
+                                    selectionActive = range != null
+                                    selectionLink = range?.let { selectedLink() }
+                                }
+                                onSelectionBoundsChanged = { selectionBounds = it }
+                                onUnhandledKey = { false }
+                                terminalView = this
+                                requestFocus()
                             }
-                            this.onFontSizeChanged = onFontSizeChanged
-                            onSelectionChanged = { range ->
-                                selectionActive = range != null
-                                selectionLink = range?.let { selectedLink() }
-                            }
-                            onSelectionBoundsChanged = { selectionBounds = it }
-                            onUnhandledKey = { false }
-                            terminalView = this
-                            requestFocus()
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        onRelease = { terminalView = null },
+                    )
 
-                val anchor = selectionBounds
-                if (selectionActive && anchor != null) {
-                    SelectionToolbar(
-                        anchor = anchor,
-                        // Read again on the press rather than taken from selectionLink, which was settled
-                        // when the selection last moved: output redrawing the cells since then would have
-                        // Open go somewhere other than what is highlighted.
-                        onOpen = if (selectionLink == null) {
-                            null
-                        } else {
-                            {
-                                terminalView?.selectedLink()?.let { url ->
-                                    if (!openLink(context, url)) onNotice("No app can open this link")
+                    val anchor = selectionBounds
+                    if (selectionActive && anchor != null) {
+                        SelectionToolbar(
+                            anchor = anchor,
+                            // Read again on the press rather than taken from selectionLink, which was settled
+                            // when the selection last moved: output redrawing the cells since then would have
+                            // Open go somewhere other than what is highlighted.
+                            onOpen = if (selectionLink == null) {
+                                null
+                            } else {
+                                {
+                                    terminalView?.selectedLink()?.let { url ->
+                                        if (!openLink(context, url)) onNotice("No app can open this link")
+                                    }
+                                    terminalView?.selection = null
+                                    selectionActive = false
+                                }
+                            },
+                            onCopy = {
+                                val text = terminalView?.selectedText().orEmpty()
+                                if (text.isNotEmpty()) copyToClipboard(context, text)
+                                terminalView?.selection = null
+                                selectionActive = false
+                            },
+                            onPaste = {
+                                pasteFromClipboard(context)?.let { text ->
+                                    session.send(PasteEncoder.encode(text, modes.bracketedPaste))
                                 }
                                 terminalView?.selection = null
                                 selectionActive = false
+                            },
+                        )
+                    }
+                }
+
+                // One UI declares a 15dp navigation bar and then takes 32dp for the home swipe, so keys
+                // that cleared `safeDrawing` still had their lower two fifths inside the swipe, and a
+                // thumb aiming for Esc went Home. `systemGestureExclusion` buys none of that back — the
+                // bottom swipe is not one an app may opt out of — and a fixed inset would overpay on
+                // stock Android, where the two measurements already agree and this correctly adds
+                // nothing.
+                //
+                // The band is painted rather than left to the session behind it: chrome is deliberately
+                // darker than any terminal background, so a lighter strip below the bar reads as the bar
+                // floating loose. It is a wrapper rather than a modifier handed to `AuxiliaryKeyBar`,
+                // which paints its own background over whatever the caller passes — whether the band
+                // came out painted would then depend on an ordering that lives in the bar, not here.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(LimentyColors.Surface)
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing
+                                .union(WindowInsets.mandatorySystemGestures)
+                                .only(WindowInsetsSides.Bottom),
+                        ),
+                ) {
+                    AuxiliaryKeyBar(
+                        keys = preferences.keySet.scrolling,
+                        pinnedKeys = preferences.keySet.pinned,
+                        onKeyPressed = { key ->
+                            val events = key.toEvents()
+                            if (events.isNotEmpty()) {
+                                log.d("aux.press", "label" to key.label, "steps" to events.size)
+                                pipeline.send(events)
                             }
+                            terminalView?.requestFocus()
                         },
-                        onCopy = {
-                            val text = terminalView?.selectedText().orEmpty()
-                            if (text.isNotEmpty()) copyToClipboard(context, text)
-                            terminalView?.selection = null
-                            selectionActive = false
-                        },
-                        onPaste = {
-                            pasteFromClipboard(context)?.let { text ->
-                                session.send(PasteEncoder.encode(text, modes.bracketedPaste))
-                            }
-                            terminalView?.selection = null
-                            selectionActive = false
-                        },
+                        switcher = KeySetSwitcher(
+                            index = preferences.keySetIndex,
+                            count = preferences.keySets.size,
+                            name = preferences.keySet.name,
+                            onSwitch = { delta ->
+                                // Positions only: a set's name is the owner's words, and stays out of the log.
+                                log.d(
+                                    "aux.keySet",
+                                    "index" to preferences.switchKeySet(delta).keySetIndex,
+                                    "count" to preferences.keySets.size,
+                                )
+                                onKeySetSwitched(delta)
+                            },
+                        ),
+                        groups = keyGroups,
                     )
                 }
             }
-
-            // One UI declares a 15dp navigation bar and then takes 32dp for the home swipe, so keys
-            // that cleared `safeDrawing` still had their lower two fifths inside the swipe, and a
-            // thumb aiming for Esc went Home. `systemGestureExclusion` buys none of that back — the
-            // bottom swipe is not one an app may opt out of — and a fixed inset would overpay on
-            // stock Android, where the two measurements already agree and this correctly adds
-            // nothing.
-            //
-            // The band is painted rather than left to the session behind it: chrome is deliberately
-            // darker than any terminal background, so a lighter strip below the bar reads as the bar
-            // floating loose. It is a wrapper rather than a modifier handed to `AuxiliaryKeyBar`,
-            // which paints its own background over whatever the caller passes — whether the band
-            // came out painted would then depend on an ordering that lives in the bar, not here.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(LimentyColors.Surface)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing
-                            .union(WindowInsets.mandatorySystemGestures)
-                            .only(WindowInsetsSides.Bottom),
-                    ),
-            ) {
-                AuxiliaryKeyBar(
-                    keys = preferences.keySet.scrolling,
-                    pinnedKeys = preferences.keySet.pinned,
-                    onKeyPressed = { key ->
-                        val events = key.toEvents()
-                        if (events.isNotEmpty()) {
-                            log.d("aux.press", "label" to key.label, "steps" to events.size)
-                            pipeline.send(events)
-                        }
-                        terminalView?.requestFocus()
-                    },
-                    switcher = KeySetSwitcher(
-                        index = preferences.keySetIndex,
-                        count = preferences.keySets.size,
-                        name = preferences.keySet.name,
-                        onSwitch = { delta ->
-                            // Positions only: a set's name is the owner's words, and stays out of the log.
-                            log.d(
-                                "aux.keySet",
-                                "index" to preferences.switchKeySet(delta).keySetIndex,
-                                "count" to preferences.keySets.size,
-                            )
-                            onKeySetSwitched(delta)
-                        },
-                    ),
-                    groups = keyGroups,
-                )
-            }
         }
+
+        RedactedCover(
+            locked = locked,
+            seed = session.hostId,
+            palette = preferences.palette,
+            lineHeight = with(density) {
+                (preferences.typography.fontSizeSp * preferences.typography.lineHeight).sp.toDp()
+            },
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = WindowInsets.safeDrawing
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top).asPaddingValues(),
+            glyphInset = 16.dp,
+        )
 
         val current = state
         val prompt: @Composable (Boolean) -> Unit = { rejected ->
             PasswordPromptOverlay(
                 account = passwordPrompt.account.ifBlank { session.hostName },
                 keepsPassword = passwordPrompt.keepsPassword,
+                lost = passwordPrompt.lost,
+                noScreenLock = passwordPrompt.noScreenLock,
                 rejected = rejected,
                 password = typedPassword,
                 onPasswordChange = { typedPassword = it },
@@ -350,6 +411,8 @@ fun TerminalScreen(
             )
         }
         when {
+            // Nothing is asked or reported behind the bars: what an overlay says is about the session.
+            locked -> Unit
             // Asked before anything is dialled: the session is still Idle, and nothing is known about
             // whether the host is reachable. Ahead of the connecting overlay, which Idle also gets.
             current is ConnectionState.Idle && passwordPrompt.awaiting ->

@@ -18,23 +18,41 @@ concerns, in order:
    `cat` of one crafted file is enough to write it. The classic terminal risks apply, and the
    graphics protocol adds a larger surface — see "Remote output" below.
 
-Out of scope for V1: an app lock or biometric gate (one-tap connect is the product's central
-promise), and defending against a rooted device with an attacker present.
+Out of scope for V1: defending against a rooted device with an attacker present.
+
+Someone who holds the unlocked phone is covered by the app lock (below), not by the credential
+storage: kept passwords and what a session shows are behind the device's own authentication.
 
 ## Credential storage
 
-Passwords are encrypted with AES-GCM under a key generated in, and never leaving, the Android
-Keystore. The ciphertext sits in shared preferences; the key does not, which is what makes the
-ciphertext useless on its own.
+A kept password is encrypted with a fresh AES-256-GCM data key, and that key is wrapped with an
+RSA-2048 key that is generated in, and never leaves, the Android Keystore. The wrapped key, the
+12-byte IV and the ciphertext sit together in shared preferences (`v2:` plus base64); the RSA
+private key does not, which is what makes them useless on their own.
 
-- A fresh 12-byte IV per encryption, stored alongside the ciphertext. Reusing a nonce under GCM
-  would reveal that two hosts share a password.
-- `setUserAuthenticationRequired(false)`, deliberately — see the scope note above.
+- The RSA key is bound to the device's screen lock: `setUserAuthenticationRequired(true)` with a
+  60-second window (`CredentialStore.WINDOW_SECONDS`), for a strong biometric or the screen lock
+  credential, and it survives a new fingerprint being enrolled. It can only decrypt.
+- Wrapping needs no authentication, because the public half is rebuilt in software. A password that
+  signed in is kept at any time; opening what is kept needs the device to have authenticated in the
+  last 60 seconds, or the app's own prompt (see "App lock").
+- Wrapping is asymmetric because a symmetric key bound to authentication could not encrypt without
+  the user authenticating, and a password has to be keepable at the moment it signs in. RSA only
+  carries a short payload, so each password has its own data key and only the data key is wrapped.
+- A fresh data key and IV per password. Reusing a nonce under GCM would reveal that two hosts share
+  a password.
 - `android:allowBackup="false"` in the manifest, so nothing reaches a cloud backup where the
   Keystore key would not follow it.
 - Deleting a host deletes its credential.
 - A password is stored only after it has signed in. It is typed at the connection prompt, never in
   the host form, so a typo is not kept. A host set to ask every time stores nothing.
+- A device with no secure screen lock keeps nothing: there is nothing to bind a key to. A password
+  that signed in there is simply not kept, and says nothing about it.
+- If the screen lock is removed or the key is gone, every kept password is deleted, the hosts that
+  had one are remembered, and the prompt for such a host says why it asks. The mark goes away when
+  a password is typed and signs in, or the host is forgotten.
+- The format before the app lock (AES key, no authentication) is deleted once, at the first start
+  after the update, and each host asks once. Nothing about that is marked as lost.
 - No screen decrypts a stored password to show it: the edit form only asks whether one is stored,
   without decrypting it, and offers `Forget`.
 - A password that cannot be read, or is absent, leads to the prompt before anything is dialled.
@@ -47,7 +65,39 @@ ciphertext useless on its own.
 
 `CredentialStoreTest` asserts the properties rather than the implementation: the stored form
 contains neither the password nor its base64, two hosts with the same password produce different
-ciphertext, and a tampered payload fails to decrypt rather than returning something wrong.
+ciphertext, a tampered payload fails to decrypt rather than returning something wrong, keeping needs
+no authentication while opening does, and removing the screen lock deletes what was kept.
+
+## App lock
+
+Limenty is locked when it starts, after it has been in the background for the time chosen under
+Settings, Security, Lock after (5 minutes unless changed; `Immediately` to 1 hour), and whenever the
+phone's screen turns off. A device with no secure screen lock is never locked.
+
+- While locked, the host list shows names, addresses and uptime but draws every session preview as
+  redacted bars (the same bars for a host every time, derived from its id, never from the session).
+  The preview content is not read while locked. The terminal composes neither its view nor its key
+  bar, so nothing typed can reach the session, and the keyboard is closed.
+- Settings, the host form and the editors that are open when the app locks stay where they are, and
+  take no input until it is unlocked: a cover takes every touch, they are removed from the screen
+  reader and from keyboard focus (also while they slide out after a cancel), and the dialogs and
+  sheets they raise, which are windows of their own, draw nothing while locked.
+  A press on a covered screen or on a locked terminal asks nothing: the sheet comes back with the
+  next return to the app.
+- Every press on the host list asks to unlock first. The prompt is the platform's
+  `BiometricPrompt` (strong biometric or the screen lock credential, no `CryptoObject`), so it
+  works with whatever the device offers. Cancelling it leaves the app as it was.
+- Unlocking opens the key if the device authenticated in the last 60 seconds, which is the case for
+  an app opened right after the phone was unlocked; otherwise the prompt asks. Unlocking decrypts all
+  kept passwords into memory; locking drops them. This is a decision, not an accident: a lock that
+  asked per connection would make the one-tap connect this app is for a two-step one.
+- Recents does not show a thumbnail (`setRecentsScreenshotEnabled(false)` from Android 13).
+  Screenshots stay allowed, because the owner takes them.
+- The app's lock gates what is on screen and what is sent; the Keystore key is what protects a
+  password at rest, and it is enforced by the system whether or not the app is the one asking.
+
+What it does not do: hide what is on screen from someone watching while the app is unlocked, or
+protect a session that is already connected and open on the server from the machine's other users.
 
 ## Host key verification
 
@@ -160,7 +210,7 @@ type into the user's shell.
 **Clipboard.** OSC 52 lets the remote copy text to the device clipboard, which is how nvim and
 tmux yank across SSH. Only writes are honoured: a request to read the clipboard back is dropped,
 since answering it would hand whatever the user last copied to the far end. A write is applied
-only while the terminal screen is resumed and is never replayed later, so a session left running in
+only while the terminal screen is resumed and the app is unlocked, and is never replayed later, so a session left running in
 the background cannot replace the clipboard while the user is in another app. Split screen is the
 exception: both apps stay resumed there, so a remote can still write while the other one is in use.
 The cost is the one kitty, WezTerm and Alacritty accept by default and xterm does not: printing a

@@ -54,6 +54,7 @@ import dev.wadackel.limenty.data.NoticeLicense
 import dev.wadackel.limenty.data.OpenSourceNotice
 import dev.wadackel.limenty.ui.components.LimentyDialogMaxWidth
 import dev.wadackel.limenty.ui.components.LimentyMark
+import dev.wadackel.limenty.ui.components.LocalAppLocked
 import dev.wadackel.limenty.ui.components.SectionHeading
 import dev.wadackel.limenty.ui.settings.LocalSettingsFrame
 import dev.wadackel.limenty.ui.settings.ROW_HEIGHT
@@ -106,7 +107,7 @@ internal fun AboutSection(
         }
     }
 
-    sheet?.let { content ->
+    sheet?.takeUnless { LocalAppLocked.current }?.let { content ->
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
             // Below the status bar: a licence is taller than the screen, and the sheet would

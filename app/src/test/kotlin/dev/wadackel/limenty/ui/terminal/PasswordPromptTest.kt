@@ -38,7 +38,12 @@ class PasswordPromptTest {
     private var connected: Int = 0
     private var backed: Int = 0
 
-    private fun showPrompt(keeps: Boolean = true, rejected: Boolean = false) {
+    private fun showPrompt(
+        keeps: Boolean = true,
+        rejected: Boolean = false,
+        lost: Boolean = false,
+        noScreenLock: Boolean = false,
+    ) {
         compose.setContent {
             LimentyTheme {
                 var typed by remember { mutableStateOf("") }
@@ -46,6 +51,8 @@ class PasswordPromptTest {
                     account = "ada@devbox",
                     keepsPassword = keeps,
                     rejected = rejected,
+                    lost = lost,
+                    noScreenLock = noScreenLock,
                     password = typed,
                     onPasswordChange = { typed = it },
                     onConnect = { connected++ },
@@ -122,6 +129,49 @@ class PasswordPromptTest {
 
         assertThat(top("ada@devbox")).isLessThan(top("That password did not work."))
         assertThat(top("That password did not work.")).isLessThan(top("Show"))
+    }
+
+    private val lostLine = "The kept password can no longer be used, because this device's screen lock changed."
+    private val noLockNote = "Set a screen lock in Android settings to keep passwords. Limenty locks with it."
+
+    @Test
+    fun `a password lost to a changed screen lock is said so between the account and the field`() {
+        showPrompt(lost = true)
+
+        assertThat(top("ada@devbox")).isLessThan(top(lostLine))
+        assertThat(top(lostLine)).isLessThan(top("Show"))
+    }
+
+    @Test
+    fun `an ordinary first question does not mention a screen lock`() {
+        showPrompt()
+
+        compose.onNodeWithText(lostLine).assertDoesNotExist()
+        compose.onNodeWithText(noLockNote).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a refused password says so rather than blaming the screen lock`() {
+        showPrompt(rejected = true, lost = true)
+
+        compose.onNodeWithText("That password did not work.").assertExists()
+        compose.onNodeWithText(lostLine).assertDoesNotExist()
+    }
+
+    @Test
+    fun `on a device without a screen lock a host that keeps its password says why nothing is kept`() {
+        showPrompt(keeps = true, noScreenLock = true)
+
+        compose.onNodeWithText(noLockNote).assertExists()
+        compose.onNodeWithText("Kept on this device once it signs in.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `on a device without a screen lock a host that asks every time still says it is not kept`() {
+        showPrompt(keeps = false, noScreenLock = true)
+
+        compose.onNodeWithText("Not kept. This host asks every time.").assertExists()
+        compose.onNodeWithText(noLockNote).assertDoesNotExist()
     }
 
     @Test

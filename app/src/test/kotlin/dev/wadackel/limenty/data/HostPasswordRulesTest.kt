@@ -26,7 +26,7 @@ import java.io.File
 class HostPasswordRulesTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val credentials = CredentialStore(context)
+    private val credentials = CredentialStore(context, deviceSecure = { true })
 
     @After
     fun stopReading() {
@@ -38,8 +38,9 @@ class HostPasswordRulesTest {
     private val saved = HostProfile(id = "h1", name = "Dev box", hostname = "devbox", username = "ada", port = 22)
 
     private fun keep(hostId: String = "h1") {
+        markCredentialFormatCurrent(context)
         context.getSharedPreferences("limenty-credentials", Context.MODE_PRIVATE)
-            .edit().putString(hostId, "AAAAAAAAAAAAAAAAAAAAAAAA").commit()
+            .edit().putString(hostId, "v2:AAAAAAAAAAAAAAAAAAAAAAAA").commit()
     }
 
     private suspend fun repositoryWithKeptPassword(profile: HostProfile = saved): HostRepository {
@@ -185,13 +186,35 @@ class HostPasswordRulesTest {
     }
 
     @Test
-    fun `a password that cannot be decrypted is unreadable, not absent`() = runTest {
+    fun `a locked app reads a host's password as locked, never as absent`() = runTest {
         val hosts = repository()
-        assertThat(hosts.passwordFor("h1")).isEqualTo(StoredPassword.Absent)
 
+        assertThat(hosts.passwordFor("h1")).isEqualTo(StoredPassword.Locked)
+    }
+
+    @Test
+    fun `a device without a screen lock has nothing kept to read`() = runTest {
+        val hosts = HostRepository(context, CredentialStore(context, deviceSecure = { false }), scope)
+
+        assertThat(hosts.passwordFor("h1")).isEqualTo(StoredPassword.Absent)
+    }
+
+    @Test
+    fun `a password the Keystore cannot open is unreadable, not absent`() = runTest {
         keep()
 
-        assertThat(hosts.passwordFor("h1")).isEqualTo(StoredPassword.Unreadable)
+        // There is no Keystore under Robolectric, so whatever is stored cannot be opened.
+        assertThat(repository().passwordFor("h1")).isEqualTo(StoredPassword.Unreadable)
+    }
+
+    @Test
+    fun `a password that signed in on a device without a screen lock is not kept and nothing is said of it`() = runTest {
+        val noLock = CredentialStore(context, deviceSecure = { false })
+        val hosts = HostRepository(context, noLock, scope)
+        hosts.upsert(saved)
+
+        assertThat(hosts.keepPassword(saved, "typed").isSuccess).isTrue()
+        assertThat(noLock.isStored("h1")).isFalse()
     }
 
     @Test
