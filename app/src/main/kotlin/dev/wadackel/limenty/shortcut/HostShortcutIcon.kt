@@ -20,27 +20,24 @@ private const val LETTER_SIZE_OF_CANVAS = 26f / 60f * 72f / ADAPTIVE_CANVAS_DP
 
 /**
  * The first character of [displayName] as one a person sees: an emoji or a letter with its
- * accent is one unit, which cutting at the first code point would split. Marks that draw nothing
- * (a zero-width space, a byte-order mark, a direction mark) are passed over: they survive a
- * `trim()` and would leave the icon without a letter.
+ * accent is one unit, which cutting at the first code point would split. Units for which [draws]
+ * is false are passed over, because a name can start with characters that leave no ink (a
+ * zero-width space, a variation selector, a Hangul filler) and survive a `trim()`. Which ones do
+ * depends on the font, so the caller measures instead of this keeping a list of them.
  */
-internal fun firstLetterOf(displayName: String): String {
+internal fun firstLetterOf(displayName: String, draws: (String) -> Boolean): String {
     val breaks = BreakIterator.getCharacterInstance()
     breaks.setText(displayName)
     var start = 0
     var end = breaks.next()
+    val first = if (end == BreakIterator.DONE) displayName else displayName.substring(0, end)
     while (end != BreakIterator.DONE) {
         val unit = displayName.substring(start, end)
-        if (unit.codePoints().anyMatch { it.draws() }) return unit.uppercase(Locale.ROOT)
+        if (draws(unit)) return unit.uppercase(Locale.ROOT)
         start = end
         end = breaks.next()
     }
-    return displayName.take(1).uppercase(Locale.ROOT)
-}
-
-private fun Int.draws(): Boolean = when (Character.getType(this).toByte()) {
-    Character.FORMAT, Character.CONTROL, Character.SPACE_SEPARATOR, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> false
-    else -> true
+    return first.uppercase(Locale.ROOT)
 }
 
 /**
@@ -52,14 +49,17 @@ internal fun renderHostIcon(displayName: String, density: Float): Bitmap {
     val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawColor(LimentyColors.Surface.toArgb())
-    val letter = firstLetterOf(displayName)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = LimentyColors.Accent.toArgb()
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textSize = side * LETTER_SIZE_OF_CANVAS
     }
-    // Centred on the glyph's own bounds: centring on the baseline sits a lowercase letter low.
     val bounds = Rect()
+    val letter = firstLetterOf(displayName) { unit ->
+        paint.getTextBounds(unit, 0, unit.length, bounds)
+        !bounds.isEmpty
+    }
+    // Centred on the glyph's own bounds: centring on the baseline sits a lowercase letter low.
     paint.getTextBounds(letter, 0, letter.length, bounds)
     canvas.drawText(letter, side / 2f - bounds.exactCenterX(), side / 2f - bounds.exactCenterY(), paint)
     return bitmap

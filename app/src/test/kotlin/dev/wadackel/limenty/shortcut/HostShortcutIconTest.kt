@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.toArgb
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import dev.wadackel.limenty.ui.theme.LimentyColors
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,23 +88,40 @@ class HostShortcutIconTest {
 
     @Test
     fun `the first letter is capitalised and an accented or emoji one is not cut in two`() {
-        assertThat(firstLetterOf("devbox")).isEqualTo("D")
-        assertThat(firstLetterOf("ホーム")).isEqualTo("ホ")
-        assertThat(firstLetterOf("école")).isEqualTo("É")
-        assertThat(firstLetterOf("🚀 rocket")).isEqualTo("🚀")
-        assertThat(firstLetterOf("ßa")).isEqualTo("SS")
+        val any = { _: String -> true }
+        assertThat(firstLetterOf("devbox", any)).isEqualTo("D")
+        assertThat(firstLetterOf("ホーム", any)).isEqualTo("ホ")
+        assertThat(firstLetterOf("école", any)).isEqualTo("É")
+        assertThat(firstLetterOf("🚀 rocket", any)).isEqualTo("🚀")
+        assertThat(firstLetterOf("ßa", any)).isEqualTo("SS")
     }
 
     @Test
-    fun `a name that starts with marks that draw nothing takes its letter from the first visible one`() {
-        assertThat(firstLetterOf("\u200Bbox")).isEqualTo("B")
-        assertThat(firstLetterOf("\uFEFF\u200F\u2060bيت")).isEqualTo("B")
-        assertThat(firstLetterOf("\u200Fبيت")).isEqualTo("ب")
+    fun `a unit that draws nothing is passed over and a name of only those keeps its first unit`() {
+        val inksLetters = { unit: String -> unit.all { it.isLetter() } }
+        assertThat(firstLetterOf("\u200Bbox", inksLetters)).isEqualTo("B")
+        assertThat(firstLetterOf("\u200B\u200B", inksLetters)).isEqualTo("\u200B")
     }
 
     @Test
-    fun `a name made only of marks that draw nothing still gets an icon`() {
-        assertThat(firstLetterOf("\u200B\u200B")).isEqualTo("\u200B")
+    fun `a name that starts with characters that leave no ink gets the icon of the name without them`() {
+        val plain = render("box")
+        listOf(
+            "\u200B" to "zero-width space",
+            "\uFEFF\u200F" to "byte-order mark and direction mark",
+            "\uFE0F" to "variation selector",
+            "\u034F" to "combining grapheme joiner",
+            "\u3164" to "Hangul filler",
+            "\u115F" to "Hangul choseong filler",
+            "\u2800" to "braille blank",
+            "\u180B" to "Mongolian free variation selector",
+        ).forEach { (prefix, what) ->
+            assertWithMessage("a name starting with a $what").that(render(prefix + "box").sameAs(plain)).isTrue()
+        }
+    }
+
+    @Test
+    fun `a name made only of characters that leave no ink still gets an icon`() {
         assertThat(render("\u200B\u200B").width).isEqualTo(canvasSide)
     }
 }
