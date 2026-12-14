@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -152,6 +153,8 @@ fun PasswordField(
     onValueChange: (String) -> Unit,
     onToggleReveal: () -> Unit,
     modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     LimentyField(
         label = "Password",
@@ -160,7 +163,12 @@ fun PasswordField(
         modifier = modifier,
         // Fixed here rather than passed in, so no caller can leave it out: without the password
         // type a Japanese keyboard converts the letters into kana and the password then fails.
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Password,
+            imeAction = imeAction,
+        ),
+        keyboardActions = keyboardActions,
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation('•'),
         trailing = {
             // Hung into the field's padding, so the field keeps the height of its two lines rather

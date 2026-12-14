@@ -21,16 +21,6 @@ import java.io.File
 sealed interface SaveOutcome {
     data object Saved : SaveOutcome
 
-    /**
-     * The profile is on disk; the Keystore refused the password.
-     *
-     * Kept apart from a failure because the host is genuinely saved and genuinely usable: the
-     * connection asks for a password it does not have, is refused, and the terminal's retry
-     * prompt stores a working one. A Keystore that refuses tends to keep refusing, so treating
-     * this as a failure would make the host impossible to add at all.
-     */
-    data class PasswordNotStored(val cause: Throwable) : SaveOutcome
-
     data class Failed(val cause: Throwable) : SaveOutcome
 }
 
@@ -84,20 +74,31 @@ class HostRepository(
     }
 
     /**
-     * [password] null leaves the stored credential alone; an empty string clears it, which is the
-     * only way a user can remove a password they no longer want on the device.
+     * Saves the profile, and forgets the stored password when the save says it must: [forgetPassword]
+     * was asked for, the host now asks every time, or the destination changed.
      *
-     * The profile is written before the credential, and the published list only after the write
-     * succeeded. Both orderings are what keep memory and disk agreeing: publishing first left the
-     * list showing a host that a restart could not find, and writing the credential first left one
-     * belonging to a host that was never saved.
+     * The rules live here rather than in the form so that no caller can save a new destination and
+     * leave the old password bound to it. The password goes first: if the profile write then fails,
+     * what is lost is a password the user can type again, and never an old password sitting beside
+     * a destination it was not typed for. A password that cannot be removed fails the save.
+     *
+     * The published list changes only after the write succeeded. Publishing first left the list
+     * showing a host that a restart could not find.
      */
-    suspend fun upsert(host: HostProfile, password: String?): SaveOutcome = withContext(Dispatchers.IO) {
+    suspend fun upsert(host: HostProfile, forgetPassword: Boolean = false): SaveOutcome = withContext(Dispatchers.IO) {
         awaitLoaded()
         mutex.withLock {
             val updated = _hosts.value.orEmpty().toMutableList()
             val index = updated.indexOfFirst { it.id == host.id }
+            val previous = updated.getOrNull(index)
             if (index >= 0) updated[index] = host else updated += host
+
+            val mustForget = forgetPassword || !host.keepsPassword ||
+                (previous != null && !host.sameDestinationAs(previous))
+            if (mustForget) {
+                val failure = credentials.forget(host.id).exceptionOrNull()
+                if (failure != null) return@withLock SaveOutcome.Failed(failure)
+            }
 
             val failure = persist(updated).exceptionOrNull()
             if (failure != null) {
@@ -106,16 +107,7 @@ class HostRepository(
             }
             _hosts.value = updated
             log.i("host.saved", "hostId" to host.id, "name" to host.name)
-
-            when {
-                password == null -> SaveOutcome.Saved
-                password.isEmpty() -> {
-                    credentials.forget(host.id)
-                    SaveOutcome.Saved
-                }
-                else -> credentials.save(host.id, password)
-                    .fold({ SaveOutcome.Saved }, { SaveOutcome.PasswordNotStored(it) })
-            }
+            SaveOutcome.Saved
         }
     }
 
@@ -145,21 +137,43 @@ class HostRepository(
         }
     }
 
-    /** Decrypts through the Keystore, which is why it does not belong on the thread that taps. */
-    suspend fun passwordFor(hostId: String): String? = withContext(Dispatchers.IO) {
+    /**
+     * Decrypts through the Keystore, which is why it does not belong on the thread that taps — and
+     * why only a connection reads it: a screen that shows a host never needs the password itself.
+     */
+    suspend fun passwordFor(hostId: String): StoredPassword = withContext(Dispatchers.IO) {
         credentials.load(hostId)
     }
 
+    /** Whether a password is kept, read without decrypting it. */
+    suspend fun isPasswordKept(hostId: String): Boolean = withContext(Dispatchers.IO) {
+        credentials.isStored(hostId)
+    }
+
     /**
-     * Replaces a stored password after one has been proven to work, or says why it could not.
+     * Keeps a password that has just signed in at [dialled], or says why it could not.
      *
-     * The answer matters even though the connection is already up: a password that worked at the
-     * retry prompt and then failed to store is a prompt the user will meet again, and nothing else
-     * in the session says so.
+     * The host is read again here rather than trusted from the caller: a connection takes seconds,
+     * and a host deleted, switched to asking, or moved elsewhere in that time must not get a
+     * credential stored for it. The password was typed for [dialled]'s destination, so it is kept
+     * only while the saved host still reaches the same one. The answer matters even though the
+     * connection is already up, because a password that worked and failed to store is a prompt the
+     * user will meet again, and nothing else says so.
      */
-    suspend fun updatePassword(hostId: String, password: String): Result<Unit> {
-        if (password.isEmpty()) return Result.success(Unit)
-        return withContext(Dispatchers.IO) { credentials.save(hostId, password) }
+    suspend fun keepPassword(dialled: HostProfile, password: String): Result<Unit> = withContext(Dispatchers.IO) {
+        awaitLoaded()
+        mutex.withLock {
+            val host = _hosts.value.orEmpty().firstOrNull { it.id == dialled.id }
+            if (host == null || !host.keepsPassword || !host.sameDestinationAs(dialled) || password.isEmpty()) {
+                return@withLock Result.success(Unit)
+            }
+            credentials.save(host.id, password)
+        }
+    }
+
+    /** Drops a stored password the server has refused, so the next connection asks instead of failing again. */
+    suspend fun forgetPassword(hostId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock { credentials.forget(hostId) }
     }
 
     suspend fun host(hostId: String): HostProfile? {
@@ -179,6 +193,9 @@ class HostRepository(
                 username = item.getString("username"),
                 port = item.optInt("port", HostProfile.DEFAULT_PORT),
                 lan = item.optBoolean("lan", false),
+                // Absent in a file written before the setting existed: those hosts already keep a
+                // password, and asking instead would change what they do without being told.
+                keepsPassword = item.optBoolean("keepsPassword", true),
             )
         }
     }.onFailure { log.e(it, "host.loadFailed") }.getOrDefault(emptyList())
@@ -193,7 +210,8 @@ class HostRepository(
                     .put("hostname", host.hostname)
                     .put("username", host.username)
                     .put("port", host.port)
-                    .put("lan", host.lan),
+                    .put("lan", host.lan)
+                    .put("keepsPassword", host.keepsPassword),
             )
         }
         file.writeTextAtomically(array.toString())

@@ -33,6 +33,17 @@ ciphertext useless on its own.
 - `android:allowBackup="false"` in the manifest, so nothing reaches a cloud backup where the
   Keystore key would not follow it.
 - Deleting a host deletes its credential.
+- A password is stored only after it has signed in. It is typed at the connection prompt, never in
+  the host form, so a typo is not kept. A host set to ask every time stores nothing.
+- No screen decrypts a stored password to show it: the edit form only asks whether one is stored,
+  without decrypting it, and offers `Forget`.
+- A password that cannot be read, or is absent, leads to the prompt before anything is dialled.
+  No login is ever attempted with an empty password, since each one is a failed login on the
+  server; `ConnectionConfig` refuses to be built with one. A stored password the server rejects
+  is forgotten, so the next connection asks instead of failing the same login again.
+- Saving a host forgets its stored password when the hostname, username or port changed, when it
+  was switched to ask every time, or when `Forget` was pressed. The repository enforces this, not
+  only the form.
 
 `CredentialStoreTest` asserts the properties rather than the implementation: the stored form
 contains neither the password nor its base64, two hosts with the same password produce different

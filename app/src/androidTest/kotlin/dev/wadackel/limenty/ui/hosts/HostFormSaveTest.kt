@@ -23,7 +23,7 @@ class HostFormSaveTest {
 
     private fun fillNewHost(hostname: String, username: String) {
         compose.setContent {
-            HostFormScreen(initial = null, initialPassword = "", onSave = { host, _ -> saved += host }, onCancel = {})
+            HostFormScreen(initial = null, passwordKept = false, onSave = { host, _ -> saved += host }, onCancel = {})
         }
         val fields = compose.onAllNodes(hasSetTextAction())
         fields[0].performTextInput(hostname)

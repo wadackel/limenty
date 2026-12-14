@@ -48,23 +48,44 @@ class CredentialStore(context: Context) {
         log.i("credential.saved", "hostId" to hostId)
     }.onFailure { log.e(it, "credential.saveFailed", "hostId" to hostId) }
 
-    fun load(hostId: String): String? = runCatching {
-        val encoded = preferences.getString(hostId, null) ?: return null
-        val payload = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
-        if (payload.size <= IV_LENGTH) return null
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            secretKey(),
-            GCMParameterSpec(TAG_LENGTH_BITS, payload, 0, IV_LENGTH),
-        )
-        String(cipher.doFinal(payload, IV_LENGTH, payload.size - IV_LENGTH), Charsets.UTF_8)
-    }.onFailure { log.w(it, "credential.loadFailed", "hostId" to hostId) }.getOrNull()
-
-    fun forget(hostId: String) {
-        preferences.edit().remove(hostId).apply()
-        log.i("credential.forgotten", "hostId" to hostId)
+    /**
+     * What is stored for the host, with "nothing there" and "there, but cannot be read" kept
+     * apart: the first means the user has never typed one, the second that a key or a payload is
+     * gone, and a caller that folded both into null attempted a login with an empty password.
+     */
+    fun load(hostId: String): StoredPassword = try {
+        val encoded = preferences.getString(hostId, null)
+        if (encoded == null) {
+            StoredPassword.Absent
+        } else {
+            val payload = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
+            check(payload.size > IV_LENGTH) { "the stored payload is too short to hold an IV" }
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                secretKey(),
+                GCMParameterSpec(TAG_LENGTH_BITS, payload, 0, IV_LENGTH),
+            )
+            StoredPassword.Present(String(cipher.doFinal(payload, IV_LENGTH, payload.size - IV_LENGTH), Charsets.UTF_8))
+        }
+    } catch (failure: Exception) {
+        log.w(failure, "credential.loadFailed", "hostId" to hostId)
+        StoredPassword.Unreadable
     }
+
+    /**
+     * Whether something is stored, without decrypting it: a screen that only has to say "a password
+     * is kept" must not be able to read one.
+     */
+    fun isStored(hostId: String): Boolean = preferences.contains(hostId)
+
+    /** Removes the password, or says why it is still there. */
+    fun forget(hostId: String): Result<Unit> = runCatching {
+        // Committed rather than applied, as in [save]: a save that goes on to write a new
+        // destination must know the old password is gone before it does.
+        check(preferences.edit().remove(hostId).commit()) { "the credential store rejected the removal" }
+        log.i("credential.forgotten", "hostId" to hostId)
+    }.onFailure { log.e(it, "credential.forgetFailed", "hostId" to hostId) }
 
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -93,5 +114,18 @@ class CredentialStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_LENGTH = 12
         const val TAG_LENGTH_BITS = 128
+    }
+}
+
+/** What [CredentialStore.load] found for a host. */
+sealed interface StoredPassword {
+    /** Nothing was ever kept, or it was forgotten. */
+    data object Absent : StoredPassword
+
+    /** Something is kept and could not be decrypted. */
+    data object Unreadable : StoredPassword
+
+    data class Present(val password: String) : StoredPassword {
+        override fun toString(): String = "Present(password=<redacted>)"
     }
 }

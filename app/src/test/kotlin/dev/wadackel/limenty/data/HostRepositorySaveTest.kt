@@ -18,8 +18,8 @@ import java.io.File
 
 /**
  * What the screen is told when a save does not reach the disk, and what is left on the disk when
- * one does not finish. There is no Keystore under Robolectric, so every password here fails to
- * store — which is the case the outcome exists to describe.
+ * one does not finish. There is no Keystore under Robolectric, so a password cannot be stored
+ * here, which is what makes the failure of keeping one reportable.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
@@ -82,7 +82,7 @@ class HostRepositorySaveTest {
 
     @Test
     fun `a host that reached the disk is there again after a reload`() = runTest {
-        val outcome = repository().upsert(host(), password = null)
+        val outcome = repository().upsert(host())
 
         assertThat(outcome).isEqualTo(SaveOutcome.Saved)
         assertThat(storedIds()).containsExactly("h1")
@@ -90,7 +90,7 @@ class HostRepositorySaveTest {
 
     @Test
     fun `a host found on the network is still one after a reload`() = runTest {
-        repository().upsert(host().copy(hostname = "Someone’s Mac", lan = true), password = null)
+        repository().upsert(host().copy(hostname = "Someone’s Mac", lan = true))
 
         val reloaded = repository()
         reloaded.awaitLoaded()
@@ -115,7 +115,7 @@ class HostRepositorySaveTest {
         blockWrites()
         val hosts = repository()
 
-        val outcome = hosts.upsert(host(), password = null)
+        val outcome = hosts.upsert(host())
 
         assertThat(outcome).isInstanceOf(SaveOutcome.Failed::class.java)
     }
@@ -125,7 +125,7 @@ class HostRepositorySaveTest {
         blockWrites()
         val hosts = repository()
 
-        hosts.upsert(host(), password = null)
+        hosts.upsert(host())
 
         assertThat(hosts.hosts.value.orEmpty()).isEmpty()
         assertThat(storedIds()).isEmpty()
@@ -133,27 +133,19 @@ class HostRepositorySaveTest {
 
     @Test
     fun `a failed save leaves the hosts already on disk readable`() = runTest {
-        repository().upsert(host("h1", "First"), password = null)
+        repository().upsert(host("h1", "First"))
         blockWrites()
 
         val hosts = repository()
-        hosts.upsert(host("h2", "Second"), password = null)
+        hosts.upsert(host("h2", "Second"))
         allowWrites()
 
         assertThat(storedIds()).containsExactly("h1")
     }
 
     @Test
-    fun `a password the device refuses to keep still saves the host`() = runTest {
-        val outcome = repository().upsert(host(), password = "synthetic")
-
-        assertThat(outcome).isInstanceOf(SaveOutcome.PasswordNotStored::class.java)
-        assertThat(storedIds()).containsExactly("h1")
-    }
-
-    @Test
     fun `a delete that cannot be written leaves the host in the list`() = runTest {
-        repository().upsert(host(), password = null)
+        repository().upsert(host())
         blockWrites()
 
         val hosts = repository()
@@ -168,9 +160,9 @@ class HostRepositorySaveTest {
     @Test
     fun `a password the device refuses to keep is reported to the caller`() = runTest {
         val hosts = repository()
-        hosts.upsert(host(), password = null)
+        hosts.upsert(host())
 
-        val outcome = hosts.updatePassword("h1", "proven-at-the-prompt")
+        val outcome = hosts.keepPassword(host(), "proven-at-the-prompt")
 
         assertThat(outcome.isFailure).isTrue()
     }
@@ -182,11 +174,11 @@ class HostRepositorySaveTest {
     @Test
     fun `a save that cannot be written fails again the next time it is tried`() = runTest {
         val hosts = repository()
-        hosts.upsert(host("h1", "First"), password = null)
+        hosts.upsert(host("h1", "First"))
         blockWrites()
 
-        val first = hosts.upsert(host("h2", "Second"), password = null)
-        val second = hosts.upsert(host("h3", "Third"), password = null)
+        val first = hosts.upsert(host("h2", "Second"))
+        val second = hosts.upsert(host("h3", "Third"))
         allowWrites()
 
         assertThat(first).isInstanceOf(SaveOutcome.Failed::class.java)

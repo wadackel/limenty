@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -54,6 +55,15 @@ import dev.wadackel.limenty.terminal.TerminalTypefaces
 import dev.wadackel.limenty.terminal.TerminalView
 import dev.wadackel.limenty.ui.theme.LimentyColors
 
+/** What the password prompt says about the host it asks for, and whether it is the first question. */
+data class PasswordPromptContext(
+    /** `user@host` as saved. */
+    val account: String,
+    val keepsPassword: Boolean,
+    /** The session was never dialled, because there was nothing to dial with. */
+    val awaiting: Boolean,
+)
+
 /**
  * The terminal, occupying the whole screen apart from the auxiliary key row.
  *
@@ -69,7 +79,8 @@ fun TerminalScreen(
     onKeySetSwitched: (delta: Int) -> Unit,
     onBack: () -> Unit,
     onReconnect: () -> Unit,
-    onRetryWithPassword: (String) -> Unit,
+    passwordPrompt: PasswordPromptContext,
+    onConnectWithPassword: (String) -> Unit,
     onCancelConnect: () -> Unit,
     onNotice: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -79,7 +90,6 @@ fun TerminalScreen(
     val density = LocalDensity.current
     val log = remember { TermLog.logger(LogTags.TERMINAL) }
 
-    val state by session.state.collectAsState()
     val revision by session.revision.collectAsState()
     val modes by session.modes.collectAsState()
 
@@ -87,7 +97,8 @@ fun TerminalScreen(
     var selectionActive by remember { mutableStateOf(false) }
     var selectionLink by remember { mutableStateOf<String?>(null) }
     var selectionBounds by remember { mutableStateOf<SelectionBounds?>(null) }
-    var retypedPassword by remember { mutableStateOf("") }
+    // Held with `remember`, never `rememberSaveable`: the saved-instance state is written to disk.
+    var typedPassword by remember { mutableStateOf("") }
     val keyGroups = rememberKeyGroupPopupState()
 
     val pipeline = remember(session) {
@@ -104,15 +115,24 @@ fun TerminalScreen(
         onDispose { hostView.keepScreenOn = false }
     }
 
-    // Back closes the keyboard first, and only then leaves the terminal. Neither step
-    // touches the connection.
+    // Back closes the keyboard first, and only then leaves the terminal. Neither step touches the
+    // connection, except from the prompt of a session never dialled, which closes that session.
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val keyboard = LocalSoftwareKeyboardController.current
+    val state by session.state.collectAsState()
+    val passwordRejected = state.let { it is ConnectionState.Disconnected && it.error is TransportError.Authentication }
+    val asking = passwordRejected || (state is ConnectionState.Idle && passwordPrompt.awaiting)
+    // A session never dialled has nothing worth keeping, and one left on the host card would look
+    // like a connection that failed; one the server refused is left as the failure it was.
+    val leavePrompt = if (passwordPrompt.awaiting) onCancelConnect else onBack
     BackHandler(enabled = true) {
         when {
             selectionActive -> {
                 terminalView?.selection = null
                 selectionActive = false
             }
+            asking && imeVisible -> keyboard?.hide()
+            asking -> leavePrompt()
             imeVisible -> terminalView?.hideSoftKeyboard()
             else -> onBack()
         }
@@ -314,7 +334,26 @@ fun TerminalScreen(
         }
 
         val current = state
+        val prompt: @Composable (Boolean) -> Unit = { rejected ->
+            PasswordPromptOverlay(
+                account = passwordPrompt.account.ifBlank { session.hostName },
+                keepsPassword = passwordPrompt.keepsPassword,
+                rejected = rejected,
+                password = typedPassword,
+                onPasswordChange = { typedPassword = it },
+                onConnect = {
+                    val entered = typedPassword
+                    typedPassword = ""
+                    onConnectWithPassword(entered)
+                },
+                onBack = leavePrompt,
+            )
+        }
         when {
+            // Asked before anything is dialled: the session is still Idle, and nothing is known about
+            // whether the host is reachable. Ahead of the connecting overlay, which Idle also gets.
+            current is ConnectionState.Idle && passwordPrompt.awaiting ->
+                prompt(false)
             // Idle as well as Connecting: the password is fetched off the main thread after the
             // screen has already changed, and a terminal sitting behind nothing at all for that
             // moment looked like a connection that had silently failed. Authenticating too: a
@@ -328,17 +367,7 @@ fun TerminalScreen(
             // Authentication is the one failure the user can fix without leaving the terminal, so
             // it gets a field rather than a message telling them to go back and edit the host.
             current is ConnectionState.Disconnected && current.error is TransportError.Authentication ->
-                AuthenticationRetryOverlay(
-                    hostName = session.hostName,
-                    password = retypedPassword,
-                    onPasswordChange = { retypedPassword = it },
-                    onRetry = {
-                        val entered = retypedPassword
-                        retypedPassword = ""
-                        onRetryWithPassword(entered)
-                    },
-                    onBack = onBack,
-                )
+                prompt(true)
             current is ConnectionState.Disconnected && current.error is TransportError.HostKeyMismatch ->
                 HostKeyMismatchOverlay(
                     hostName = session.hostName,

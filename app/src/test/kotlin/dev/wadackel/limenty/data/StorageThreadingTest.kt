@@ -59,7 +59,6 @@ class StorageThreadingTest {
 
         hosts.upsert(
             HostProfile(id = "h1", name = "MacBook", hostname = "macbook.example.test", username = "someone"),
-            password = null,
         )
 
         assertThat(threadOf("host.saved")).isNotEqualTo(caller)

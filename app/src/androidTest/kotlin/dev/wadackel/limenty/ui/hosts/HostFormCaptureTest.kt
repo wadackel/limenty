@@ -25,7 +25,7 @@ class HostFormCaptureTest {
                 AtSize(widthDp.dp, 860.dp) {
                     HostFormScreen(
                         initial = existing,
-                        initialPassword = if (existing == null) "" else "hunter2hunter",
+                        passwordKept = existing != null,
                         onSave = { _, _ -> },
                         onCancel = {},
                     )
