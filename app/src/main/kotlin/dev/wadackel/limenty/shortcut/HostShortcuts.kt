@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What a shortcut says when its host is gone; the app says the same when it is handed an id it does not know. */
+/** What the app says when a shortcut hands it a host id it does not know. */
 const val DELETED_HOST_MESSAGE = "This host was deleted from Limenty."
 
 /** The calls [HostShortcuts] makes on the system, apart so a test can see their arguments. */
@@ -29,8 +29,6 @@ interface ShortcutPlatform {
     fun push(info: ShortcutInfo)
 
     fun update(infos: List<ShortcutInfo>)
-
-    fun disable(ids: List<String>, message: String)
 
     fun removeDynamic(ids: List<String>)
 
@@ -47,10 +45,6 @@ class SystemShortcuts(private val manager: ShortcutManager?) : ShortcutPlatform 
 
     override fun update(infos: List<ShortcutInfo>) {
         manager?.updateShortcuts(infos)
-    }
-
-    override fun disable(ids: List<String>, message: String) {
-        manager?.disableShortcuts(ids, message)
     }
 
     override fun removeDynamic(ids: List<String>) {
@@ -71,8 +65,10 @@ class SystemShortcuts(private val manager: ShortcutManager?) : ShortcutPlatform 
  * - a session that becomes connected puts its host first in the dynamic shortcuts, which is the
  *   list the launcher shows when the icon is held. The platform keeps the order and the cap, so
  *   there is no list of ours to store or to migrate;
- * - a host that leaves the saved list takes its dynamic shortcut with it and disables the pinned
- *   one, which stays where the owner put it and says why when it is tapped;
+ * - a host that leaves the saved list takes its dynamic shortcut with it. The pinned one stays
+ *   where the owner put it and enabled: a disabled shortcut is answered by the launcher itself
+ *   ("Shortcut isn't available"), while an enabled one reaches the app, which says the host was
+ *   deleted;
  * - a host renamed gets its label and its letter changed together, wherever it is shown.
  *
  * A shortcut's id is the host's id, so one host is one shortcut however many places it is shown.
@@ -124,7 +120,7 @@ class HostShortcuts(
     }
 
     // The first list is only the baseline. A host file that could not be read publishes an empty
-    // list, and taking that for "every host was deleted" would grey out every pinned shortcut.
+    // list, and taking that for "every host was deleted" would empty the recent list.
     private suspend fun watchHosts() {
         var previous: List<HostProfile>? = null
         hosts.filterNotNull().collect { current ->
@@ -155,11 +151,9 @@ class HostShortcuts(
     }
 
     private suspend fun remove(ids: List<String>) {
-        if (attempt("disableShortcuts") { platform.disable(ids, DELETED_HOST_MESSAGE) }) {
-            log.i("shortcut.disabled", "count" to ids.size)
+        if (attempt("removeDynamicShortcuts") { platform.removeDynamic(ids) }) {
+            log.i("shortcut.removed", "count" to ids.size)
         }
-        // After the disabling, which is what turns a pinned copy grey; the recent entry goes either way.
-        attempt("removeDynamicShortcuts") { platform.removeDynamic(ids) }
     }
 
     private fun info(host: HostProfile): ShortcutInfo = ShortcutInfo.Builder(context, host.id)

@@ -106,7 +106,8 @@ one door into the app that names a host.
 - Its label is the host's display name, and its icon the name's first letter. They are visible on the
   home screen and in the launcher whether or not the app is locked, which is no more than the locked
   host list shows. Renaming a host changes both; deleting one removes it from the recent list and
-  disables a pinned copy, which says the host was deleted when tapped and starts nothing.
+  leaves a pinned copy where it is, which opens the app to say the host was deleted and connects
+  nothing (disabling it would have the launcher answer instead, with its own text).
 - Opening one while locked asks to unlock first, through the same request as any press on the host
   list: nothing is shown or connected before the prompt is answered, and cancelling it connects
   nothing. Right after the phone was unlocked the key's 60-second window answers silently, so such

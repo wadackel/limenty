@@ -49,8 +49,6 @@ class HostShortcutsTest {
 
         override fun update(infos: List<ShortcutInfo>) = record("update ${infos.joinToString { it.id }}", *infos.toTypedArray())
 
-        override fun disable(ids: List<String>, message: String) = record("disable ${ids.joinToString()} '$message'")
-
         override fun removeDynamic(ids: List<String>) = record("removeDynamic ${ids.joinToString()}")
 
         override fun requestPin(info: ShortcutInfo) = record("pin ${info.id}", info)
@@ -153,21 +151,18 @@ class HostShortcutsTest {
     }
 
     @Test
-    fun `a host that leaves the saved list is disabled with the deleted message and loses its recent entry`() {
+    fun `a host that leaves the saved list loses its recent entry and its pinned copy stays enabled to reach the app`() {
         hosts.value = listOf(alpha, bravo)
         started()
 
         hosts.value = listOf(bravo)
 
-        assertThat(calls).containsExactly(
-            "disable id-alpha '$DELETED_HOST_MESSAGE'",
-            "removeDynamic id-alpha",
-        ).inOrder()
-        assertThat(DELETED_HOST_MESSAGE).isEqualTo("This host was deleted from Limenty.")
+        // Disabling the pinned copy would have the launcher answer for the app, with its own text.
+        assertThat(calls).containsExactly("removeDynamic id-alpha")
     }
 
     @Test
-    fun `the list the first read publishes disables nothing, even an empty one from a file that could not be read`() {
+    fun `the list the first read publishes removes nothing, even an empty one from a file that could not be read`() {
         started()
 
         hosts.value = emptyList()

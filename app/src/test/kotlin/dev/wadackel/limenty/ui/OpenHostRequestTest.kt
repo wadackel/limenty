@@ -88,6 +88,7 @@ class OpenHostRequestTest {
         request("id-gone")
 
         assertThat(app.container.notice.value).isEqualTo(DELETED_HOST_MESSAGE)
+        assertThat(DELETED_HOST_MESSAGE).isEqualTo("This host was deleted from Limenty.")
         assertThat(sessionsEverHeld).isEmpty()
     }
 
