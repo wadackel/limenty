@@ -62,6 +62,8 @@ import dev.wadackel.limenty.data.notSaved
 import dev.wadackel.limenty.data.sharingTrustedKeyWith
 import dev.wadackel.limenty.log.AppLogging
 import dev.wadackel.limenty.service.SessionKeepAliveService
+import dev.wadackel.limenty.shortcut.DELETED_HOST_MESSAGE
+import dev.wadackel.limenty.shortcut.OpenHostRequest
 import dev.wadackel.limenty.ui.about.AboutSection
 import dev.wadackel.limenty.ui.about.BuildInfo
 import dev.wadackel.limenty.ui.components.InputCover
@@ -81,6 +83,8 @@ import dev.wadackel.limenty.ui.terminal.PasswordPromptContext
 import dev.wadackel.limenty.ui.terminal.TerminalScreen
 import dev.wadackel.limenty.ui.theme.LimentyMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -184,14 +188,24 @@ internal val Destination.backTarget: Destination
         else -> Destination.Hosts
     }
 
+private val NoOpenHostRequests: StateFlow<OpenHostRequest?> = MutableStateFlow(null)
+
 /**
  * The app shell.
  *
  * Navigation never touches the connection: leaving the terminal changes [destination] and nothing
  * else.
+ *
+ * [openHostRequests] is a home-screen shortcut asking for a host, and [onOpenHostRequestTaken] says
+ * this shell has it, so the activity does not offer it again.
  */
 @Composable
-fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
+fun LimentyApp(
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+    openHostRequests: StateFlow<OpenHostRequest?> = NoOpenHostRequests,
+    onOpenHostRequestTaken: (OpenHostRequest) -> Unit = {},
+) {
     // The container's scope, not the composition's: reading a password decrypts through the
     // Keystore, and an activity destroyed in that window used to cancel the launch before it
     // reached the handshake — leaving a session stuck at Idle behind an overlay that never
@@ -469,6 +483,46 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
         }, automatic = true)
     }
 
+    // Offered only where the launcher can pin: an item that can only fail is worse than none.
+    val addToHome: ((HostProfile) -> Unit)? = remember {
+        if (container.shortcuts.canPin()) container.shortcuts::requestPin else null
+    }
+
+    // A shortcut opens its host the way a tap on the host does, behind the same lock. Above the
+    // wait for the settings below, so a request made before they arrive is not dropped.
+    val openRequest by openHostRequests.collectAsState()
+    LaunchedEffect(openRequest) {
+        val request = openRequest ?: return@LaunchedEffect
+        // Looked up through the repository, which waits for the first read: a cold start asking
+        // the published list would call a live host deleted.
+        val host = container.hosts.host(request.hostId)
+        // After the activity is resumed, like the app's own request above: the sheet cannot be shown
+        // earlier, and made after it, this joins that request's sheet rather than racing it.
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        // Nothing below suspends, so taking the request (which restarts this effect) cannot cut it short.
+        onOpenHostRequestTaken(request)
+        when {
+            host != null -> {
+                log.i("shortcut.opened", "found" to true, "host" to host.displayName)
+                // Selected as well as connected, so Back from the terminal lands on this host in the
+                // unfolded list.
+                unlockThen {
+                    selectedHostId = host.id
+                    connect(host)
+                }
+            }
+            // The empty list a file that could not be read leaves says nothing about this host.
+            container.hosts.loadFailed.value -> {
+                log.i("shortcut.opened", "found" to false, "reason" to "loadFailed")
+                container.report("Could not read the saved hosts, so this shortcut cannot open its host.")
+            }
+            else -> {
+                log.i("shortcut.opened", "found" to false)
+                container.report(DELETED_HOST_MESSAGE)
+            }
+        }
+    }
+
     BackHandler(
         enabled = destination is Destination.Settings ||
             destination is Destination.HostForm ||
@@ -536,6 +590,7 @@ fun LimentyApp(container: AppContainer, modifier: Modifier = Modifier) {
                                 onAddFound = { destination = Destination.HostForm(null, it) },
                                 onEdit = { destination = Destination.HostForm(it.id) },
                                 onDelete = { host -> unlockThen { deleteHost(host) } },
+                                onAddToHome = addToHome,
                                 onDisconnect = { host ->
                                     unlockThen {
                                         sessions.firstOrNull { it.hostId == host.id }

@@ -330,6 +330,8 @@ internal fun HostDetail(
     onDisconnect: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Pins a shortcut to this host on the home screen; null where the launcher cannot, so no button. */
+    onAddToHome: (() -> Unit)? = null,
     /** The app is locked: the preview is bars, and pressing anything asks to unlock first. */
     locked: Boolean = false,
 ) {
@@ -361,6 +363,11 @@ internal fun HostDetail(
             ) {
                 LimentyIconButton(contentDescription = "Edit", onClick = onEdit) {
                     StrokeGlyph(EditGlyph)
+                }
+                if (onAddToHome != null) {
+                    LimentyIconButton(contentDescription = "Add to home screen", onClick = onAddToHome) {
+                        StrokeGlyph(AddToHomeGlyph)
+                    }
                 }
                 if (connected) {
                     LimentyIconButton(contentDescription = "Disconnect", onClick = onDisconnect) {
@@ -596,6 +603,15 @@ private const val GLYPH_UNITS = 24f
 private const val GLYPH_STROKE = 1.8f
 
 private val EditGlyph = listOf("M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4")
+
+// A house with a plus at its upper right, after lucide's `house-plus`, on the same 24-unit grid.
+private val AddToHomeGlyph = listOf(
+    "M13 21H5a1 1 0 0 1-1-1v-8.5",
+    "M4 11.5l8-7.5 3.5 3.3",
+    "M9 21v-6h4",
+    "M19 8v6",
+    "M16 11h6",
+)
 private val UnplugGlyph = listOf(
     "M7 12l-2 2a3.5 3.5 0 0 0 5 5l2-2",
     "M17 12l2-2a3.5 3.5 0 0 0-5-5l-2 2",

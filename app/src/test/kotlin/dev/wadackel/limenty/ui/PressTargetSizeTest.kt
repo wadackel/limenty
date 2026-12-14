@@ -118,6 +118,14 @@ class PressTargetSizeTest {
     }
 
     @Test
+    fun `everything pressed in a host's menu, Add to home screen included, is large enough to press`() {
+        show { HostList(selectedHostId = null) }
+        compose.onNodeWithContentDescription("More for devbox").performClick()
+        compose.onNodeWithText("Add to home screen").assertExists()
+        assertPressablesAreLargeEnough("host menu")
+    }
+
+    @Test
     fun `everything pressed on the host form is large enough to press`() {
         show { HostFormScreen(initial = devbox, passwordKept = false, onSave = { _, _ -> }, onCancel = {}) }
         assertPressablesAreLargeEnough("host form")
@@ -378,6 +386,7 @@ class PressTargetSizeTest {
             onDisconnect = {},
             onAdd = {},
             onOpenSettings = {},
+            onAddToHome = {},
             selectedHostId = selectedHostId,
             onSelectHost = {},
             locked = locked,

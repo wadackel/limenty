@@ -213,6 +213,7 @@ class DocsScreenshotsTest {
             onDisconnect = {},
             onAdd = {},
             onOpenSettings = {},
+            onAddToHome = {},
             selectedHostId = null,
             onSelectHost = {},
         )

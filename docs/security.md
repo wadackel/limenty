@@ -96,6 +96,31 @@ phone's screen turns off. A device with no secure screen lock is never locked.
 - The app's lock gates what is on screen and what is sent; the Keystore key is what protects a
   password at rest, and it is enforced by the system whether or not the app is the one asking.
 
+### Home-screen shortcuts
+
+A host can be put on the home screen from its menu, and the launcher lists the hosts connected most
+recently when the app icon is held. Both are shortcuts the app publishes, and they are the
+one door into the app that names a host.
+
+- A shortcut carries the host's id and nothing else: no address, user or password is in its intent.
+- Its label is the host's display name, and its icon the name's first letter. They are visible on the
+  home screen and in the launcher whether or not the app is locked, which is no more than the locked
+  host list shows. Renaming a host changes both; deleting one removes it from the recent list and
+  leaves a pinned copy where it is, which opens the app to say the host was deleted and connects
+  nothing (disabling it would have the launcher answer instead, with its own text). The name stays
+  on the home screen until the owner removes the icon; Android gives an app no way to remove it.
+- Opening one while locked asks to unlock first, through the same request as any press on the host
+  list: nothing is shown or connected before the prompt is answered, and cancelling it connects
+  nothing. Right after the phone was unlocked the key's 60-second window answers silently, so such
+  a tap connects with no prompt, which is the window working as designed.
+- The intent goes to an `<activity-alias>` that is not exported, and `MainActivity` acts on the
+  open-host action only when it arrived through that alias. `MainActivity` is exported for the
+  launcher, and an explicit intent to it ignores intent filters, so without that check another app
+  could make Limenty connect to a saved host. Its extras are read only from an intent that came through
+  the alias, because unparcelling a foreign sender's bundle can throw in this process. The intent is ignored when Recents re-delivers it
+  after the process died and when the activity is restored from saved state, so only a tap on a
+  shortcut ever connects.
+
 What it does not do: hide what is on screen from someone watching while the app is unlocked, or
 protect a session that is already connected and open on the server from the machine's other users.
 

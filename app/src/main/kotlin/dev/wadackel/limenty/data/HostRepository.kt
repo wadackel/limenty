@@ -53,13 +53,23 @@ class HostRepository(
     private val _hosts = MutableStateFlow<List<HostProfile>?>(null)
     val hosts: StateFlow<List<HostProfile>?> = _hosts.asStateFlow()
 
+    private val _loadFailed = MutableStateFlow(false)
+
+    /**
+     * Whether the file was there and could not be read. [hosts] is then an empty list, the same as
+     * for a device with no hosts, and whoever must not mistake the one for the other asks here.
+     */
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+
     // The hop to IO is inside the coroutine rather than on `async`, so a caller that hands over a
     // scope it controls can decide when the read is allowed to start. `async(Dispatchers.IO)`
     // would take that away, and the ordering below is the thing most worth being able to test.
     private val loading: Deferred<Unit> = scope.async {
         val stored = withContext(Dispatchers.IO) { load() }
-        _hosts.value = stored
-        log.i("host.loaded", "hosts" to stored.size)
+        // Before the list is published, so that whoever sees the empty list can already ask why.
+        _loadFailed.value = stored == null
+        _hosts.value = stored.orEmpty()
+        log.i("host.loaded", "hosts" to stored.orEmpty().size)
     }
 
     /**
@@ -105,6 +115,8 @@ class HostRepository(
                 log.e(failure, "host.persistFailed", "hostId" to host.id)
                 return@withLock SaveOutcome.Failed(failure)
             }
+            // The file now holds this list, so what it held before is no longer something unread.
+            _loadFailed.value = false
             _hosts.value = updated
             log.i("host.saved", "hostId" to host.id, "name" to host.name)
             SaveOutcome.Saved
@@ -128,6 +140,7 @@ class HostRepository(
                 log.e(failure, "host.persistFailed", "hostId" to hostId)
                 return@withLock Result.failure(failure)
             }
+            _loadFailed.value = false
             _hosts.value = remaining
             // The credential goes with the profile so a re-added host is genuinely new rather than
             // silently inheriting old trust.
@@ -193,7 +206,8 @@ class HostRepository(
         return _hosts.value.orEmpty().firstOrNull { it.id == hostId }
     }
 
-    private fun load(): List<HostProfile> = runCatching {
+    /** The saved hosts, or null when the file exists and could not be read. */
+    private fun load(): List<HostProfile>? = runCatching {
         if (!file.exists()) return emptyList()
         val array = JSONArray(file.readText())
         (0 until array.length()).map { index ->
@@ -210,7 +224,7 @@ class HostRepository(
                 keepsPassword = item.optBoolean("keepsPassword", true),
             )
         }
-    }.onFailure { log.e(it, "host.loadFailed") }.getOrDefault(emptyList())
+    }.onFailure { log.e(it, "host.loadFailed") }.getOrNull()
 
     private fun persist(hosts: List<HostProfile>): Result<Unit> = runCatching {
         val array = JSONArray()

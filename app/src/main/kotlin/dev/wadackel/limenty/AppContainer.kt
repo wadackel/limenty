@@ -2,6 +2,7 @@ package dev.wadackel.limenty
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.pm.ShortcutManager
 import dev.wadackel.limenty.core.common.log.LogTags
 import dev.wadackel.limenty.core.common.log.TermLog
 import dev.wadackel.limenty.core.session.ConnectionManager
@@ -14,6 +15,8 @@ import dev.wadackel.limenty.data.LanDiscovery
 import dev.wadackel.limenty.data.TerminalSettings
 import dev.wadackel.limenty.lock.AppLock
 import dev.wadackel.limenty.lock.LockAfter
+import dev.wadackel.limenty.shortcut.HostShortcuts
+import dev.wadackel.limenty.shortcut.SystemShortcuts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -119,4 +122,14 @@ class AppContainer(context: Context) {
     val connections = ConnectionManager(
         transportFactory = { session, _ -> SshTransport(hostKeyPrompt.forConnection(session.value), knownHosts) },
     )
+
+    /** Watches the hosts and the connections, so nothing that changes either has to remember to tell it. */
+    val shortcuts = HostShortcuts(
+        context = applicationContext,
+        platform = SystemShortcuts(applicationContext.getSystemService(ShortcutManager::class.java)),
+        hosts = hosts.hosts,
+        sessions = connections.sessions,
+        sessionStates = connections.sessionStates,
+        scope = scope,
+    ).also { it.start() }
 }
