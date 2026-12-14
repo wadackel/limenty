@@ -33,7 +33,7 @@ class HostShortcutsTest {
     private val alpha = HostProfile(id = "id-alpha", name = "alpha", hostname = "a.test", username = "u")
     private val bravo = HostProfile(id = "id-bravo", name = "bravo", hostname = "b.test", username = "u")
 
-    /** One line per call on the system, with the ids or the message it carried. */
+    /** One line per call on the system, with the ids it carried. */
     private val calls = mutableListOf<String>()
 
     /** The names an icon was drawn for, in order. */
