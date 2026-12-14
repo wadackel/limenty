@@ -121,6 +121,14 @@ class HostShortcutIconTest {
     }
 
     @Test
+    fun `an emoji, an accented letter and a right-to-left name keep the letter they had`() {
+        assertThat(render("🚀 rocket").sameAs(render("🚀"))).isTrue()
+        assertThat(render("école").sameAs(render("É"))).isTrue()
+        assertThat(render("\u200Fبيت").sameAs(render("بيت"))).isTrue()
+        assertThat(render("بيت").sameAs(render("box"))).isFalse()
+    }
+
+    @Test
     fun `a name made only of characters that leave no ink still gets an icon`() {
         assertThat(render("\u200B\u200B").width).isEqualTo(canvasSide)
     }
