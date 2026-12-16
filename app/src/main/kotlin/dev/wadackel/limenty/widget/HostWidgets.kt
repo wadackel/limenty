@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The calls [HostWidgets] makes on the system, apart so a test can see what each widget was given. */
@@ -72,8 +74,13 @@ class HostWidgets(
     private val content: Flow<WidgetContent> =
         combine(hosts.filterNotNull(), loadFailed, sessions, sessionStates, ::widgetContent).distinctUntilChanged()
 
+    // One drawing at a time, and a refresh reads the state only once it holds the lock: a refresh
+    // that read the state before a change could otherwise be drawn after the change's own drawing
+    // and leave the widget behind until the next one.
+    private val drawing = Mutex()
+
     fun start() {
-        scope.launch { content.collect { show(it, platform.ids(), reason = "change") } }
+        scope.launch { content.collect { drawing.withLock { show(it, platform.ids(), reason = "change") } } }
     }
 
     /**
@@ -82,7 +89,7 @@ class HostWidgets(
      * and the watch above draws only when it does.
      */
     suspend fun refresh(ids: IntArray?, reason: String) {
-        show(content.first(), ids ?: platform.ids(), reason)
+        drawing.withLock { show(content.first(), ids ?: platform.ids(), reason) }
     }
 
     private suspend fun show(content: WidgetContent, ids: IntArray, reason: String) {

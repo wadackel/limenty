@@ -10,6 +10,7 @@ import dev.wadackel.limenty.data.HostProfile
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Test
@@ -29,6 +30,9 @@ class HostWidgetsTest {
     private val bravo = HostProfile(id = "id-bravo", name = "bravo", hostname = "b.test", username = "u")
 
     private var placed = intArrayOf(7)
+
+    /** Runs when the widgets are listed, which a refresh does after reading the state. */
+    private var onIds: (() -> Unit)? = null
     private var refuse: IllegalStateException? = null
     private var refuseId: Int? = null
 
@@ -36,7 +40,10 @@ class HostWidgetsTest {
     private val drawn = mutableListOf<String>()
 
     private val platform = object : WidgetPlatform {
-        override fun ids() = placed
+        override fun ids(): IntArray {
+            onIds?.also { onIds = null }?.invoke()
+            return placed
+        }
 
         override fun show(id: Int, content: WidgetContent) {
             refuse?.let { throw it }
@@ -139,6 +146,21 @@ class HostWidgetsTest {
         scope.backgroundScope.launch { widgets.refresh(null, "system") }
 
         assertThat(drawn).containsExactly("7: alpha", "9: alpha", "7: alpha").inOrder()
+    }
+
+    @Test
+    fun `a change that lands while a refresh is drawing is drawn after it, so the widget ends on the newest state`() {
+        hosts.value = listOf(alpha)
+        val widgets = started()
+        drawn.clear()
+        onIds = { hosts.value = listOf(alpha, bravo) }
+
+        // Off the unconfined dispatcher, so the change's drawing runs inside the refresh rather
+        // than being queued behind it, as on a device where the refresh's call is the slow one.
+        scope.backgroundScope.launch(StandardTestDispatcher(scope.testScheduler)) { widgets.refresh(null, "refresh") }
+        scope.testScheduler.runCurrent()
+
+        assertThat(drawn).containsExactly("7: alpha", "7: alpha, bravo").inOrder()
     }
 
     @Test

@@ -9,9 +9,9 @@ import android.content.Intent
  * and nothing else.
  *
  * It targets [OPEN_HOST_ALIAS], an `<activity-alias>` that is not exported, so only the system
- * starting a shortcut the app itself published, or a `PendingIntent` the app made, can reach it. `MainActivity` is exported for the
- * launcher, and an explicit intent to it ignores intent filters, so the action alone proves
- * nothing: [readOpenHost] insists on the alias.
+ * starting a shortcut the app itself published, or a `PendingIntent` the app made, can reach it.
+ * `MainActivity` is exported for the launcher, and an explicit intent to it ignores intent filters,
+ * so the action alone proves nothing: [readOpenHost] insists on the alias.
  */
 const val ACTION_OPEN_HOST = "dev.wadackel.limenty.action.OPEN_HOST"
 const val EXTRA_HOST_ID = "dev.wadackel.limenty.extra.HOST_ID"
@@ -79,7 +79,7 @@ fun Intent.toOpenHost(freshStart: Boolean): OpenHostIntent {
 }
 
 /**
- * One tap on a shortcut. The [token] makes two taps on the same host two requests: a state holder
+ * One tap on a shortcut or a widget row. The [token] makes two taps on the same host two requests: a state holder
  * compares values, and would otherwise swallow the second.
  */
 data class OpenHostRequest(val hostId: String, val token: Long)

@@ -169,6 +169,10 @@ and the ones that do not fit are cut from the end, and opens the host list. The 
 the size the launcher reports (`WidgetLayout`), not by cell count, since a cell's size differs by
 launcher and display.
 
+The widget picker draws the preview from `widget_preview.xml`, which only Android 12 and later read.
+On Android 11 the picker shows the app icon instead: a fixed image could not follow the device's
+colours, and the widget itself is drawn the same there.
+
 The 2×1 widget, and the message shown when there are no hosts or the saved hosts cannot be read,
 open the host list by starting the app's task over, since the launcher icon's intent would bring
 back a terminal left open. Sessions stay connected; a host form left half filled in is lost.
