@@ -45,6 +45,6 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
         android:layout_weight="1"
-        android:gravity="end|center_vertical"
+        android:gravity="start|center_vertical"
         android:orientation="horizontal" />
 </LinearLayout>

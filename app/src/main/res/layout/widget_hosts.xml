@@ -56,8 +56,24 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
+        <!--
+          One list per face. Up to Android 12 the compat library keeps a list's rows by widget and
+          view id, so the 2x2 and 4x2 faces sharing one list showed each other's rows.
+        -->
         <ListView
-            android:id="@+id/widget_list"
+            android:id="@+id/widget_list_wide"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="4dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none" />
+
+        <ListView
+            android:id="@+id/widget_list_narrow"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"

@@ -164,6 +164,7 @@ The outer corners are the system's `system_app_widget_background_radius` and the
 so the widget's shape matches its neighbours'. Every row is at least 48 tall and pressed as a whole.
 
 By size: 4×2 shows the title and each host's name, address and `Connected`; 2×2 the name and dot;
-2×1 the number connected and one dot per host, and opens the host list. The faces are chosen by the
+2×1 the number connected and one dot per host, connected ones first since these dots name no host
+and the ones that do not fit are cut from the end, and opens the host list. The faces are chosen by the
 size the launcher reports (`WidgetLayout`), not by cell count, since a cell's size differs by
 launcher and display.

@@ -50,16 +50,20 @@ object HostWidgetViews {
         views.setViewVisibility(R.id.widget_title, if (wide) View.VISIBLE else View.INVISIBLE)
         views.setOnClickPendingIntent(R.id.widget_refresh, refreshIntent(context))
 
+        val list = if (wide) R.id.widget_list_wide else R.id.widget_list_narrow
+        views.setViewVisibility(R.id.widget_list_wide, if (wide) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_list_narrow, if (wide) View.GONE else View.VISIBLE)
+
         val hosts = (content as? WidgetContent.Hosts)?.hosts.orEmpty()
         val items = RemoteViewsCompat.RemoteCollectionItems.Builder()
             .setViewTypeCount(2)
             .apply { hosts.forEachIndexed { index, host -> addItem(index.toLong(), row(context, host, wide)) } }
             .build()
-        RemoteViewsCompat.setRemoteAdapter(context, views, appWidgetId, R.id.widget_list, items)
+        RemoteViewsCompat.setRemoteAdapter(context, views, appWidgetId, list, items)
         // A row in a collection cannot carry a PendingIntent of its own; it fills in the host's id.
-        views.setPendingIntentTemplate(R.id.widget_list, openHostTemplateIntent(context))
+        views.setPendingIntentTemplate(list, openHostTemplateIntent(context))
 
-        views.setEmptyView(R.id.widget_list, R.id.widget_empty)
+        views.setEmptyView(list, R.id.widget_empty)
         views.setTextViewText(R.id.widget_empty, context.getString(emptyText(content)))
         views.setOnClickPendingIntent(R.id.widget_empty, openAppIntent(context))
         return views
@@ -93,7 +97,9 @@ object HostWidgetViews {
             views.setViewVisibility(R.id.widget_count_number, View.VISIBLE)
             views.setTextViewText(R.id.widget_count_number, connected.toString())
             views.setTextViewText(R.id.widget_count_label, context.getString(R.string.widget_count_label))
-            hosts.forEach { host ->
+            // Connected first and from the start: these dots name no host, and when more hosts than
+            // fit are saved, the ones cut off at the end are then hosts that are not connected.
+            hosts.sortedByDescending { it.connected }.forEach { host ->
                 val dot = if (host.connected) R.layout.widget_count_dot_on else R.layout.widget_count_dot_off
                 views.addView(R.id.widget_count_dots, RemoteViews(context.packageName, dot))
             }

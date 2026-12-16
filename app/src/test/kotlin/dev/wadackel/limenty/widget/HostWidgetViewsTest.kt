@@ -7,6 +7,7 @@ import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
@@ -88,6 +89,15 @@ class HostWidgetViewsTest {
         assertThat(root.findViewById<TextView>(R.id.widget_count_number).text.toString()).isEqualTo("1")
         assertThat(root.findViewById<ViewGroup>(R.id.widget_count_dots).childCount).isEqualTo(2)
         assertThat(root.contentDescription.toString()).isEqualTo("1 of 2 hosts connected")
+    }
+
+    @Test
+    fun `the 2x1 face puts the connected dots first, so dots cut off for room are hosts not connected`() {
+        val root = inflate(WidgetLayout.Count, WidgetContent.Hosts(listOf(nas, devbox, nas.copy(id = "id-nas2"))))
+
+        val dots = root.findViewById<ViewGroup>(R.id.widget_count_dots)
+        val filled = (0 until dots.childCount).map { ((dots.getChildAt(it) as ImageView).drawable as GradientDrawable).color != null }
+        assertThat(filled).containsExactly(true, false, false).inOrder()
     }
 
     @Test
