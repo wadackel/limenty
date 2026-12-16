@@ -165,6 +165,10 @@ so the widget's shape matches its neighbours'. Every row is at least 48 tall and
 
 By size: 4×2 shows the title and each host's name, address and `Connected`; 2×2 the name and dot;
 2×1 the number connected and one dot per host, connected ones first since these dots name no host
-and the ones that do not fit are cut from the end, and opens the host list. The faces are chosen by the
-size the launcher reports (`WidgetLayout`), not by cell count, since a cell's size differs by
+and the ones that do not fit are cut from the end, and opens the host list. The faces are chosen by
+the size the launcher reports (`WidgetLayout`), not by cell count, since a cell's size differs by
 launcher and display.
+
+The 2×1 widget, and the message shown when there are no hosts or the saved hosts cannot be read,
+open the host list by starting the app's task over, since the launcher icon's intent would bring
+back a terminal left open. Sessions stay connected; a host form left half filled in is lost.

@@ -65,6 +65,19 @@ class HostWidgetViewsTest {
     }
 
     @Test
+    fun `each list face is a layout of its own with one list, so a launcher never reuses one face's list for the other`() {
+        val wide = inflate(WidgetLayout.Wide, WidgetContent.Hosts(listOf(devbox)))
+        val narrow = inflate(WidgetLayout.Narrow, WidgetContent.Hosts(listOf(devbox)))
+
+        assertThat(wide.findViewById<View>(R.id.widget_list_wide)).isNotNull()
+        assertThat(wide.findViewById<View>(R.id.widget_list_narrow)).isNull()
+        assertThat(narrow.findViewById<View>(R.id.widget_list_narrow)).isNotNull()
+        assertThat(narrow.findViewById<View>(R.id.widget_list_wide)).isNull()
+        assertThat(HostWidgetViews.build(context, 1, WidgetLayout.Wide, WidgetContent.Hosts(emptyList())).layoutId)
+            .isNotEqualTo(HostWidgetViews.build(context, 1, WidgetLayout.Narrow, WidgetContent.Hosts(emptyList())).layoutId)
+    }
+
+    @Test
     fun `a connected row is drawn with the stronger fill`() {
         val root = inflate(WidgetLayout.Wide, WidgetContent.Hosts(listOf(devbox, nas)))
 

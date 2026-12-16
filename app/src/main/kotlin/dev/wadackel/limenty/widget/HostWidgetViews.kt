@@ -46,13 +46,11 @@ object HostWidgetViews {
     }
 
     private fun list(context: Context, appWidgetId: Int, content: WidgetContent, wide: Boolean): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_hosts)
+        val views = RemoteViews(context.packageName, if (wide) R.layout.widget_hosts_wide else R.layout.widget_hosts_narrow)
         views.setViewVisibility(R.id.widget_title, if (wide) View.VISIBLE else View.INVISIBLE)
         views.setOnClickPendingIntent(R.id.widget_refresh, refreshIntent(context))
 
         val list = if (wide) R.id.widget_list_wide else R.id.widget_list_narrow
-        views.setViewVisibility(R.id.widget_list_wide, if (wide) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.widget_list_narrow, if (wide) View.GONE else View.VISIBLE)
 
         val hosts = (content as? WidgetContent.Hosts)?.hosts.orEmpty()
         val items = RemoteViewsCompat.RemoteCollectionItems.Builder()
@@ -138,7 +136,7 @@ object HostWidgetViews {
     /**
      * Opens the host list. Starting the task over is what gets there from a terminal left open: the
      * launcher icon's intent would bring that terminal back instead. Sessions live in the container,
-     * so nothing connected is lost with the old screen.
+     * so nothing connected is lost with the old screen; a host form left half filled in is.
      */
     private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
