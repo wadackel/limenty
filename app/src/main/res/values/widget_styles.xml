@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LimentyWidgetRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:background">@drawable/widget_row</item>
+    </style>
+
+    <style name="LimentyWidgetRow.Connected">
+        <item name="android:background">@drawable/widget_row_connected</item>
+    </style>
+
+    <style name="LimentyWidgetDot">
+        <item name="android:layout_width">8dp</item>
+        <item name="android:layout_height">8dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="LimentyWidgetName">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">@color/widget_on_row</item>
+    </style>
+
+    <style name="LimentyWidgetName.Connected">
+        <item name="android:textColor">@color/widget_on_row_connected</item>
+    </style>
+
+    <style name="LimentyWidgetAddress">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">@color/widget_on_row_variant</item>
+    </style>
+
+    <style name="LimentyWidgetAddress.Connected">
+        <item name="android:textColor">@color/widget_on_row_connected_variant</item>
+    </style>
+
+    <style name="LimentyWidgetState">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_ok</item>
+        <item name="android:text">@string/widget_connected</item>
+    </style>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The home-screen widget's colours. They are resources rather than values set from code because
+  the launcher resolves them when it inflates the widget, so a change of the device's wallpaper
+  colours or of light and dark is followed without the app running. Before Android 12 there are no
+  device colours, so the widget wears the app's own always-dark palette (docs/design.md).
+-->
+<resources>
+    <color name="widget_background">#17161B</color>
+    <color name="widget_row">#1E1D22</color>
+    <color name="widget_on_row">#EAE9EE</color>
+    <color name="widget_on_row_variant">#ADABB4</color>
+    <color name="widget_row_connected">#312E40</color>
+    <color name="widget_on_row_connected">#EAE9EE</color>
+    <color name="widget_on_row_connected_variant">#ADABB4</color>
+    <color name="widget_ok">#73C786</color>
+    <color name="widget_dot_off">#807F88</color>
+    <color name="widget_mark">#A99BEA</color>
+    <color name="widget_icon">#ADABB4</color>
+    <color name="widget_text">#EAE9EE</color>
+    <color name="widget_text_variant">#ADABB4</color>
+
+    <dimen name="widget_radius">16dp</dimen>
+    <dimen name="widget_inner_radius">10dp</dimen>
+</resources>

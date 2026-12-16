@@ -138,3 +138,26 @@ screen is laid out for the cover; above it, for the inner display.
   top right, and `Unlock ›` where `Resume ›` was. The bars come from the host id and never from the
   session, so they say nothing of what is running. Pressing anything asks to unlock; on success the
   bars fade to the preview over 220 ms (no fade when animations are off).
+
+## The home-screen widget
+
+The widget lives among other apps' widgets on the owner's wallpaper, not inside the app, so it is
+the one surface that does not follow the premises above: it wears the device's own colours
+(Material You) in light and dark, like the launcher around it. Before Android 12, which has no
+device colours, it wears the chrome's dark palette.
+
+| Role | Material role | Used for |
+|---|---|---|
+| `widget_background` | `surfaceContainer` | the widget |
+| `widget_row` | `surfaceContainerHigh` | a host that is not connected |
+| `widget_row_connected` | `secondaryContainer` | a connected host: the stronger fill is the state at a glance |
+| `widget_ok` | fixed green, darker in light | the dot and `Connected`; no device palette carries a green |
+| `widget_mark` | `primary` | the mark in the header |
+
+The outer corners are the system's `system_app_widget_background_radius` and the rows' the inner one,
+so the widget's shape matches its neighbours'. Every row is at least 48 tall and pressed as a whole.
+
+By size: 4×2 shows the title and each host's name, address and `Connected`; 2×2 the name and dot;
+2×1 the number connected and one dot per host, and opens the host list. The faces are chosen by the
+size the launcher reports (`WidgetLayout`), not by cell count, since a cell's size differs by
+launcher and display.

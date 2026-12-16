@@ -40,6 +40,22 @@
             android:exported="false"
             android:targetActivity=".MainActivity" />
 
+        <!--
+          Exported because the launcher's host delivers the widget's updates. Anything else that
+          sends to it can only make the widget draw the app's state again.
+        -->
+        <receiver
+            android:name=".widget.HostWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/host_widget_info" />
+        </receiver>
+
         <service
             android:name=".service.SessionKeepAliveService"
             android:exported="false"

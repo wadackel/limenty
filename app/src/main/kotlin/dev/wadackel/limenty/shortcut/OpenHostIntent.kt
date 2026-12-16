@@ -18,9 +18,11 @@ const val EXTRA_HOST_ID = "dev.wadackel.limenty.extra.HOST_ID"
 // The class name, not the package: the debug build's package carries a suffix the class names do not.
 const val OPEN_HOST_ALIAS = "dev.wadackel.limenty.OpenHost"
 
-fun openHostIntent(context: Context, hostId: String): Intent = Intent(ACTION_OPEN_HOST)
+fun openHostIntent(context: Context, hostId: String): Intent = openHostTemplate(context).putExtra(EXTRA_HOST_ID, hostId)
+
+/** The intent without its host, for the widget, whose rows each fill in their own. */
+fun openHostTemplate(context: Context): Intent = Intent(ACTION_OPEN_HOST)
     .setComponent(ComponentName(context.packageName, OPEN_HOST_ALIAS))
-    .putExtra(EXTRA_HOST_ID, hostId)
 
 /** Why an intent that asked to open a host was not acted on. */
 enum class IgnoredOpen(val logName: String) {

@@ -121,6 +121,22 @@ one door into the app that names a host.
   after the process died and when the activity is restored from saved state, so only a tap on a
   shortcut ever connects.
 
+### Home-screen widget
+
+The widget lists every saved host with its name, its address on the 4×2 size, and whether it is
+connected. It is on the home screen whether or not the app is locked, which is what the locked host
+list shows too; it never shows a session's screen, title or uptime.
+
+- Pressing a host sends the shortcut's own intent (the alias, the host's id, nothing else), so
+  everything above holds for it: the unlock prompt first while locked, and the same rules on the
+  receiving side.
+- A row in a collection cannot carry a `PendingIntent` of its own, so the list holds one mutable
+  template that each row fills with its host's id. The template sets the component and the action,
+  which a fill-in cannot replace, so the most the launcher holding it can do is open another saved
+  host, as it could by starting that host's shortcut.
+- The widget's receiver is exported, because the system delivers the widget's updates through it.
+  Anything that sends to it only makes the widget draw the app's state again.
+
 What it does not do: hide what is on screen from someone watching while the app is unlocked, or
 protect a session that is already connected and open on the server from the machine's other users.
 
