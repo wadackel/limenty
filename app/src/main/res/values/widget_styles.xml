@@ -58,7 +58,7 @@
         <item name="android:textSize">12sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:maxLines">1</item>
-        <item name="android:textColor">@color/widget_ok</item>
+        <item name="android:textColor">@color/widget_state</item>
         <item name="android:text">@string/widget_connected</item>
     </style>
 </resources>

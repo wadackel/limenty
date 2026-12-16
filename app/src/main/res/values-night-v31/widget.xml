@@ -8,6 +8,7 @@
     <color name="widget_on_row_connected">@android:color/system_accent2_100</color>
     <color name="widget_on_row_connected_variant">@android:color/system_accent2_200</color>
     <color name="widget_ok">#8BD69C</color>
+    <color name="widget_state">#8BD69C</color>
     <color name="widget_dot_off">@android:color/system_neutral2_400</color>
     <color name="widget_mark">@android:color/system_accent1_200</color>
     <color name="widget_icon">@android:color/system_neutral2_200</color>

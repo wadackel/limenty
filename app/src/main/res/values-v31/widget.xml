@@ -2,18 +2,20 @@
 <!--
   Material 3's roles taken from the device's tonal palettes, the nearest tone where a role sits
   between two (a surface container's 92 or 94). Android 14 names the roles itself (values-v34).
-  The green is fixed: no palette carries one, and it is darkened here to stay readable as text
-  on the connected row's light container.
+  In light, a connected row is secondary tone 80 rather than secondaryContainer (tone 90): against
+  the other rows' tone 92 that measured 1.05:1 on the emulator and read as the same fill. Its text
+  is then the dark on-colour, and the green, which no palette carries, is kept for the dot alone.
 -->
 <resources>
     <color name="widget_background">@android:color/system_neutral1_50</color>
     <color name="widget_row">@android:color/system_neutral1_100</color>
     <color name="widget_on_row">@android:color/system_neutral1_900</color>
     <color name="widget_on_row_variant">@android:color/system_neutral2_700</color>
-    <color name="widget_row_connected">@android:color/system_accent2_100</color>
+    <color name="widget_row_connected">@android:color/system_accent2_200</color>
     <color name="widget_on_row_connected">@android:color/system_accent2_900</color>
     <color name="widget_on_row_connected_variant">@android:color/system_accent2_700</color>
     <color name="widget_ok">#1B6B37</color>
+    <color name="widget_state">@android:color/system_accent2_900</color>
     <color name="widget_dot_off">@android:color/system_neutral2_500</color>
     <color name="widget_mark">@android:color/system_accent1_600</color>
     <color name="widget_icon">@android:color/system_neutral2_700</color>

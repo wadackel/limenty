@@ -14,6 +14,7 @@
     <color name="widget_on_row_connected">#EAE9EE</color>
     <color name="widget_on_row_connected_variant">#ADABB4</color>
     <color name="widget_ok">#73C786</color>
+    <color name="widget_state">#73C786</color>
     <color name="widget_dot_off">#807F88</color>
     <color name="widget_mark">#A99BEA</color>
     <color name="widget_icon">#ADABB4</color>
