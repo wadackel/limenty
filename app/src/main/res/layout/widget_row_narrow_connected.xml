@@ -1,15 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_row"
-    style="@style/LimentyWidgetRow.Connected">
+<!-- In a frame for the reason in widget_row_wide.xml. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
 
-    <ImageView
-        style="@style/LimentyWidgetDot"
-        android:contentDescription="@null"
-        android:src="@drawable/widget_dot_on" />
+    <LinearLayout
+        android:id="@+id/widget_row"
+        style="@style/LimentyWidgetRow.Connected">
 
-    <TextView
-        android:id="@+id/widget_row_name"
-        style="@style/LimentyWidgetName.Connected"
-        android:layout_marginStart="12dp" />
-</LinearLayout>
+        <ImageView
+            style="@style/LimentyWidgetDot"
+            android:contentDescription="@null"
+            android:src="@drawable/widget_dot_on" />
+
+        <TextView
+            android:id="@+id/widget_row_name"
+            style="@style/LimentyWidgetName.Connected"
+            android:layout_marginStart="12dp" />
+    </LinearLayout>
+</FrameLayout>

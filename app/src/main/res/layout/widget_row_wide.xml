@@ -1,26 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_row"
-    style="@style/LimentyWidgetRow">
-
-    <ImageView
-        style="@style/LimentyWidgetDot"
-        android:contentDescription="@null"
-        android:src="@drawable/widget_dot_off" />
+<!--
+  The row sits in a frame so that it, not the list item, takes the press. Dragged in from the widget
+  picker, a widget is built before the drop and moved after it, and its list then ignored presses
+  on its items until it was drawn again (Pixel launcher, Android 16). A view inside an item
+  handles its own press and was not affected.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
 
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:id="@+id/widget_row"
+        style="@style/LimentyWidgetRow">
 
-        <TextView
-            android:id="@+id/widget_row_name"
-            style="@style/LimentyWidgetName" />
+        <ImageView
+            style="@style/LimentyWidgetDot"
+            android:contentDescription="@null"
+            android:src="@drawable/widget_dot_off" />
 
-        <TextView
-            android:id="@+id/widget_row_address"
-            style="@style/LimentyWidgetAddress" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_row_name"
+                style="@style/LimentyWidgetName" />
+
+            <TextView
+                android:id="@+id/widget_row_address"
+                style="@style/LimentyWidgetAddress" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

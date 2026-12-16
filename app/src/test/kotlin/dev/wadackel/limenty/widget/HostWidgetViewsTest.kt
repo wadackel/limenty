@@ -33,7 +33,7 @@ class HostWidgetViewsTest {
     // Robolectric does not fill the collection, so the rows are built the way the collection gets them.
     private fun rows(root: View, hosts: List<WidgetHost> = listOf(devbox, nas)): List<View> {
         val wide = root.findViewById<TextView>(R.id.widget_title).visibility == View.VISIBLE
-        return hosts.map { HostWidgetViews.row(context, it, wide).apply(context, FrameLayout(context)) }
+        return hosts.map { HostWidgetViews.row(context, it, wide).apply(context, FrameLayout(context)).findViewById<View>(R.id.widget_row) }
     }
 
     private fun View.texts(): List<String> = when (this) {
@@ -75,6 +75,18 @@ class HostWidgetViewsTest {
         assertThat(narrow.findViewById<View>(R.id.widget_list_wide)).isNull()
         assertThat(HostWidgetViews.build(context, 1, WidgetLayout.Wide, WidgetContent.Hosts(emptyList())).layoutId)
             .isNotEqualTo(HostWidgetViews.build(context, 1, WidgetLayout.Narrow, WidgetContent.Hosts(emptyList())).layoutId)
+    }
+
+    @Test
+    fun `a row is pressed on a view inside the list item, not on the item itself`() {
+        val items = listOf(true, false).flatMap { wide ->
+            listOf(devbox, nas).map { HostWidgetViews.row(context, it, wide).apply(context, FrameLayout(context)) }
+        }
+
+        items.forEach { item ->
+            assertThat(item.id).isNotEqualTo(R.id.widget_row)
+            assertThat(item.findViewById<View>(R.id.widget_row)).isNotNull()
+        }
     }
 
     @Test
