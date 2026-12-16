@@ -31,14 +31,32 @@
         </activity>
 
         <!--
-          What a home-screen shortcut starts. Not exported, so only the system starting a shortcut
-          this app published can reach it; MainActivity is exported for the launcher and cannot tell
-          who sent the same action. It has no intent filter for the same reason.
+          What a home-screen shortcut or a widget row starts. Not exported, so only the system
+          starting a shortcut or a PendingIntent this app made can reach it; MainActivity is exported
+          for the launcher and cannot tell who sent the same action. It has no intent filter for the
+          same reason.
         -->
         <activity-alias
             android:name=".OpenHost"
             android:exported="false"
             android:targetActivity=".MainActivity" />
+
+        <!--
+          Not exported: the system delivers the widget's broadcasts with its own identity and the
+          refresh button is the app's own PendingIntent. Exported, any app could send it a bundle
+          holding a class this app lacks, and AppWidgetProvider unparcels it and the process dies.
+        -->
+        <receiver
+            android:name=".widget.HostWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/host_widget_info" />
+        </receiver>
 
         <service
             android:name=".service.SessionKeepAliveService"

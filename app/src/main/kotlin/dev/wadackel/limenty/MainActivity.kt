@@ -78,8 +78,8 @@ class MainActivity :
     }
 
     /**
-     * Notes a shortcut's request to open a host. The launcher icon and the keep-alive notification
-     * arrive here too and are not requests.
+     * Notes a shortcut's or a widget row's request to open a host. The launcher icon and the
+     * keep-alive notification arrive here too and are not requests.
      */
     private fun takeOpenRequest(intent: Intent?, freshStart: Boolean) {
         when (val read = intent?.toOpenHost(freshStart) ?: OpenHostIntent.NotARequest) {

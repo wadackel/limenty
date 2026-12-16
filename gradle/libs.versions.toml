@@ -9,6 +9,7 @@ navigation = "2.9.6"
 window = "1.5.0"
 datastore = "1.1.7"
 coreKtx = "1.17.0"
+coreRemoteViews = "1.1.0"
 sshj = "0.40.0"
 bouncycastle = "1.83"
 minaSshd = "2.19.0"
@@ -39,6 +40,7 @@ slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 mina-sshd-core = { module = "org.apache.sshd:sshd-core", version.ref = "minaSshd" }
 
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+androidx-core-remoteviews = { module = "androidx.core:core-remoteviews", version.ref = "coreRemoteViews" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }

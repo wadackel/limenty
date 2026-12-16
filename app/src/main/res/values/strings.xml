@@ -2,4 +2,19 @@
 <resources>
     <string name="app_name">Limenty</string>
     <string name="notification_disconnect">Disconnect</string>
+
+    <string name="widget_label">Hosts</string>
+    <string name="widget_description">Your hosts and which of them are connected</string>
+    <string name="widget_connected">Connected</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_count_label">connected</string>
+    <string name="widget_no_hosts">No hosts yet. Tap to add one in Limenty.</string>
+    <string name="widget_no_hosts_short">No hosts</string>
+    <string name="widget_unreadable">Could not read the saved hosts.</string>
+    <string name="widget_unreadable_short">Hosts unreadable</string>
+    <!-- The widget picker's sample, drawn by the launcher before any widget exists. -->
+    <string name="widget_preview_host_1" translatable="false">devbox</string>
+    <string name="widget_preview_address_1" translatable="false">ada@devbox</string>
+    <string name="widget_preview_host_2" translatable="false">nas</string>
+    <string name="widget_preview_address_2" translatable="false">admin@nas</string>
 </resources>

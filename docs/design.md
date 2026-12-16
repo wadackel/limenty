@@ -138,3 +138,41 @@ screen is laid out for the cover; above it, for the inner display.
   top right, and `Unlock ›` where `Resume ›` was. The bars come from the host id and never from the
   session, so they say nothing of what is running. Pressing anything asks to unlock; on success the
   bars fade to the preview over 220 ms (no fade when animations are off).
+
+## The home-screen widget
+
+The widget lives among other apps' widgets on the owner's wallpaper, not inside the app, so it is
+the one surface that does not follow the premises above: it wears the device's own colours
+(Material You) in light and dark, like the launcher around it. Before Android 12, which has no
+device colours, it wears the chrome's dark palette.
+
+| Role | Material role | Used for |
+|---|---|---|
+| `widget_background` | `surfaceContainer` | the widget |
+| `widget_row` | `surfaceContainerHigh` | a host that is not connected |
+| `widget_row_connected` | light: `secondaryFixedDim` (tone 80); dark: `secondaryContainer` | a connected host: the stronger fill is the state at a glance |
+| `widget_state` | light: `onSecondaryFixed`; dark: the green | `Connected` |
+| `widget_ok` | fixed green, darker in light | the dot; no device palette carries a green |
+| `widget_mark` | `primary` | the mark in the header |
+
+In light, `secondaryContainer` (tone 90) beside `surfaceContainerHigh` (tone 92) measured 1.05:1 on
+the emulator, a difference of hue alone; tone 80 measures about 1.4:1. On that fill the green would
+be too light for text, so `Connected` takes the dark on-colour and the green stays on the dot (about
+3.8:1, above the 3:1 a graphic needs).
+
+The outer corners are the system's `system_app_widget_background_radius` and the rows' the inner one,
+so the widget's shape matches its neighbours'. Every row is at least 48 tall and pressed as a whole.
+
+By size: 4×2 shows the title and each host's name, address and `Connected`; 2×2 the name and dot;
+2×1 the number connected and one dot per host, connected ones first since these dots name no host
+and the ones that do not fit are cut from the end, and opens the host list. The faces are chosen by
+the size the launcher reports (`WidgetLayout`), not by cell count, since a cell's size differs by
+launcher and display.
+
+The widget picker draws the preview from `widget_preview.xml`, which only Android 12 and later read.
+On Android 11 the picker shows the app icon instead: a fixed image could not follow the device's
+colours, and the widget itself is drawn the same there.
+
+The 2×1 widget, and the message shown when there are no hosts or the saved hosts cannot be read,
+open the host list by starting the app's task over, since the launcher icon's intent would bring
+back a terminal left open. Sessions stay connected; a host form left half filled in is lost.

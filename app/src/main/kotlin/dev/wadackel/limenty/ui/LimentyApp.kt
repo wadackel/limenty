@@ -196,8 +196,8 @@ private val NoOpenHostRequests: StateFlow<OpenHostRequest?> = MutableStateFlow(n
  * Navigation never touches the connection: leaving the terminal changes [destination] and nothing
  * else.
  *
- * [openHostRequests] is a home-screen shortcut asking for a host, and [onOpenHostRequestTaken] says
- * this shell has it, so the activity does not offer it again.
+ * [openHostRequests] is a home-screen shortcut or a widget row asking for a host, and
+ * [onOpenHostRequestTaken] says this shell has it, so the activity does not offer it again.
  */
 @Composable
 fun LimentyApp(

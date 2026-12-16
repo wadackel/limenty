@@ -17,6 +17,8 @@ import dev.wadackel.limenty.lock.AppLock
 import dev.wadackel.limenty.lock.LockAfter
 import dev.wadackel.limenty.shortcut.HostShortcuts
 import dev.wadackel.limenty.shortcut.SystemShortcuts
+import dev.wadackel.limenty.widget.HostWidgets
+import dev.wadackel.limenty.widget.SystemWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -128,6 +130,16 @@ class AppContainer(context: Context) {
         context = applicationContext,
         platform = SystemShortcuts(applicationContext.getSystemService(ShortcutManager::class.java)),
         hosts = hosts.hosts,
+        sessions = connections.sessions,
+        sessionStates = connections.sessionStates,
+        scope = scope,
+    ).also { it.start() }
+
+    /** The same watch for the home-screen widgets; its first drawing is what a start of the app corrects. */
+    val widgets = HostWidgets(
+        platform = SystemWidgets(applicationContext),
+        hosts = hosts.hosts,
+        loadFailed = hosts.loadFailed,
         sessions = connections.sessions,
         sessionStates = connections.sessionStates,
         scope = scope,

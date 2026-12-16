@@ -5,12 +5,13 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * What a home-screen shortcut sends to open a host: a custom action, the host's id and nothing else.
+ * What a home-screen shortcut or a widget row sends to open a host: a custom action, the host's id
+ * and nothing else.
  *
  * It targets [OPEN_HOST_ALIAS], an `<activity-alias>` that is not exported, so only the system
- * starting a shortcut the app itself published can reach it. `MainActivity` is exported for the
- * launcher, and an explicit intent to it ignores intent filters, so the action alone proves
- * nothing: [readOpenHost] insists on the alias.
+ * starting a shortcut the app itself published, or a `PendingIntent` the app made, can reach it.
+ * `MainActivity` is exported for the launcher, and an explicit intent to it ignores intent filters,
+ * so the action alone proves nothing: [readOpenHost] insists on the alias.
  */
 const val ACTION_OPEN_HOST = "dev.wadackel.limenty.action.OPEN_HOST"
 const val EXTRA_HOST_ID = "dev.wadackel.limenty.extra.HOST_ID"
@@ -18,9 +19,11 @@ const val EXTRA_HOST_ID = "dev.wadackel.limenty.extra.HOST_ID"
 // The class name, not the package: the debug build's package carries a suffix the class names do not.
 const val OPEN_HOST_ALIAS = "dev.wadackel.limenty.OpenHost"
 
-fun openHostIntent(context: Context, hostId: String): Intent = Intent(ACTION_OPEN_HOST)
+fun openHostIntent(context: Context, hostId: String): Intent = openHostTemplate(context).putExtra(EXTRA_HOST_ID, hostId)
+
+/** The intent without its host, for the widget, whose rows each fill in their own. */
+fun openHostTemplate(context: Context): Intent = Intent(ACTION_OPEN_HOST)
     .setComponent(ComponentName(context.packageName, OPEN_HOST_ALIAS))
-    .putExtra(EXTRA_HOST_ID, hostId)
 
 /** Why an intent that asked to open a host was not acted on. */
 enum class IgnoredOpen(val logName: String) {
@@ -76,7 +79,7 @@ fun Intent.toOpenHost(freshStart: Boolean): OpenHostIntent {
 }
 
 /**
- * One tap on a shortcut. The [token] makes two taps on the same host two requests: a state holder
+ * One tap on a shortcut or a widget row. The [token] makes two taps on the same host two requests: a state holder
  * compares values, and would otherwise swallow the second.
  */
 data class OpenHostRequest(val hostId: String, val token: Long)

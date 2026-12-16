@@ -79,8 +79,9 @@ and a session keeps running while you are elsewhere in the app or outside it. Fo
 unfolding and rotating resize the terminal without dropping the connection.
 
 Hold the app icon to open one of the hosts you connected to most recently, or choose Add to home
-screen in a host's menu to keep a shortcut to it where you can reach it with one tap. A locked app
-asks to unlock first.
+screen in a host's menu to keep a shortcut to it where you can reach it with one tap. The Hosts
+widget lists your hosts on the home screen and shows which are connected; pressing one opens or
+connects it. A locked app asks to unlock first.
 
 ### Finds machines on your network
 
