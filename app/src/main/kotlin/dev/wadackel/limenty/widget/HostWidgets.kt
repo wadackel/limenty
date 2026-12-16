@@ -10,7 +10,6 @@ import dev.wadackel.limenty.core.session.SessionId
 import dev.wadackel.limenty.core.session.TerminalSession
 import dev.wadackel.limenty.core.transport.ConnectionState
 import dev.wadackel.limenty.data.HostProfile
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,22 +87,24 @@ class HostWidgets(
 
     private suspend fun show(content: WidgetContent, ids: IntArray, reason: String) {
         if (ids.isEmpty()) return
-        try {
-            withContext(callDispatcher) { ids.forEach { platform.show(it, content) } }
-            val hosts = (content as? WidgetContent.Hosts)?.hosts
-            log.i(
-                "widget.updated",
-                "reason" to reason,
-                "widgets" to ids.size,
-                "hosts" to (hosts?.size?.toString() ?: "unreadable"),
-                "connected" to (hosts?.count { it.connected } ?: 0),
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            // A widget removed between listing and drawing, or a system refusing the call, is no
-            // reason to take down the collector that keeps every other widget current.
-            log.w(failure, "widget.updateFailed", "reason" to reason)
-        }
+        val drawn = withContext(callDispatcher) { ids.count { id -> showOne(id, content, reason) } }
+        val hosts = (content as? WidgetContent.Hosts)?.hosts
+        log.i(
+            "widget.updated",
+            "reason" to reason,
+            "widgets" to drawn,
+            "hosts" to (hosts?.size?.toString() ?: "unreadable"),
+            "connected" to (hosts?.count { it.connected } ?: 0),
+        )
+    }
+
+    // A widget removed between listing and drawing, or a system refusing the call, is no reason to
+    // leave the other widgets stale or to take down the collector that keeps them current.
+    private fun showOne(id: Int, content: WidgetContent, reason: String): Boolean = try {
+        platform.show(id, content)
+        true
+    } catch (failure: Exception) {
+        log.w(failure, "widget.updateFailed", "reason" to reason)
+        false
     }
 }

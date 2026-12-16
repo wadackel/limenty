@@ -153,12 +153,12 @@ device colours, it wears the chrome's dark palette.
 | `widget_row_connected` | light: `secondaryFixedDim` (tone 80); dark: `secondaryContainer` | a connected host: the stronger fill is the state at a glance |
 | `widget_state` | light: `onSecondaryFixed`; dark: the green | `Connected` |
 | `widget_ok` | fixed green, darker in light | the dot; no device palette carries a green |
+| `widget_mark` | `primary` | the mark in the header |
 
 In light, `secondaryContainer` (tone 90) beside `surfaceContainerHigh` (tone 92) measured 1.05:1 on
 the emulator, a difference of hue alone; tone 80 measures about 1.4:1. On that fill the green would
 be too light for text, so `Connected` takes the dark on-colour and the green stays on the dot (about
 3.8:1, above the 3:1 a graphic needs).
-| `widget_mark` | `primary` | the mark in the header |
 
 The outer corners are the system's `system_app_widget_background_radius` and the rows' the inner one,
 so the widget's shape matches its neighbours'. Every row is at least 48 tall and pressed as a whole.

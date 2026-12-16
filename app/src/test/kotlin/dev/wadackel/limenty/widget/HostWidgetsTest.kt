@@ -30,6 +30,7 @@ class HostWidgetsTest {
 
     private var placed = intArrayOf(7)
     private var refuse: IllegalStateException? = null
+    private var refuseId: Int? = null
 
     /** Each drawing, as the widget id and the hosts it was given with their state. */
     private val drawn = mutableListOf<String>()
@@ -39,6 +40,7 @@ class HostWidgetsTest {
 
         override fun show(id: Int, content: WidgetContent) {
             refuse?.let { throw it }
+            if (id == refuseId) throw IllegalStateException("widget $id removed")
             drawn += "$id: " + when (content) {
                 is WidgetContent.Hosts -> content.hosts.joinToString { "${it.name}${if (it.connected) "*" else ""}" }
                 WidgetContent.Unreadable -> "unreadable"
@@ -160,5 +162,16 @@ class HostWidgetsTest {
         hosts.value = listOf(alpha, bravo)
 
         assertThat(drawn).containsExactly("7: alpha, bravo")
+    }
+
+    @Test
+    fun `a widget the system refuses does not keep the others from being drawn`() {
+        placed = intArrayOf(3, 4, 5)
+        refuseId = 4
+        hosts.value = listOf(alpha)
+
+        started()
+
+        assertThat(drawn).containsExactly("3: alpha", "5: alpha").inOrder()
     }
 }

@@ -99,8 +99,8 @@ phone's screen turns off. A device with no secure screen lock is never locked.
 ### Home-screen shortcuts
 
 A host can be put on the home screen from its menu, and the launcher lists the hosts connected most
-recently when the app icon is held. Both are shortcuts the app publishes, and they are the
-one door into the app that names a host.
+recently when the app icon is held. Both are shortcuts the app publishes, and they and the
+widget's rows (below) are the only doors into the app that name a host.
 
 - A shortcut carries the host's id and nothing else: no address, user or password is in its intent.
 - Its label is the host's display name, and its icon the name's first letter. They are visible on the
@@ -119,7 +119,7 @@ one door into the app that names a host.
   could make Limenty connect to a saved host. Its extras are read only from an intent that came through
   the alias, because unparcelling a foreign sender's bundle can throw in this process. The intent is ignored when Recents re-delivers it
   after the process died and when the activity is restored from saved state, so only a tap on a
-  shortcut ever connects.
+  shortcut or a widget row ever connects.
 
 ### Home-screen widget
 
@@ -132,10 +132,14 @@ list shows too; it never shows a session's screen, title or uptime.
   receiving side.
 - A row in a collection cannot carry a `PendingIntent` of its own, so the list holds one mutable
   template that each row fills with its host's id. The template sets the component and the action,
-  which a fill-in cannot replace, so the most the launcher holding it can do is open another saved
-  host, as it could by starting that host's shortcut.
-- The widget's receiver is exported, because the system delivers the widget's updates through it.
-  Anything that sends to it only makes the widget draw the app's state again.
+  which a fill-in cannot replace. The launcher holding it can still add what the template leaves
+  unset (other extras, data, categories, flags), but `MainActivity` reads only the host id from it,
+  and a flag such as `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` only makes the request ignored. So the
+  most it can do is open another saved host, as it could by starting that host's shortcut.
+- The widget's receiver is not exported. The system delivers the widget's broadcasts with its own
+  identity and the refresh button is the app's own `PendingIntent`, so nothing else needs to reach
+  it; exported, any app could send it a bundle holding a class this app lacks, which
+  `AppWidgetProvider` unparcels, killing the process and every session in it.
 
 What it does not do: hide what is on screen from someone watching while the app is unlocked, or
 protect a session that is already connected and open on the server from the machine's other users.

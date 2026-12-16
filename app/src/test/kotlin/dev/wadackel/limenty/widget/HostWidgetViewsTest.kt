@@ -101,6 +101,8 @@ class HostWidgetViewsTest {
             .isEqualTo(context.getString(R.string.widget_unreadable))
         assertThat(inflate(WidgetLayout.Count, WidgetContent.Hosts(emptyList())).texts())
             .containsExactly(context.getString(R.string.widget_no_hosts_short))
+        assertThat(inflate(WidgetLayout.Count, WidgetContent.Unreadable).texts())
+            .containsExactly(context.getString(R.string.widget_unreadable_short))
     }
 
     private fun fill(row: View): Int? = (((row.background as RippleDrawable).getDrawable(0)) as GradientDrawable).color?.defaultColor

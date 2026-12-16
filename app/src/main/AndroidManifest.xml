@@ -41,12 +41,13 @@
             android:targetActivity=".MainActivity" />
 
         <!--
-          Exported because the launcher's host delivers the widget's updates. Anything else that
-          sends to it can only make the widget draw the app's state again.
+          Not exported: the system delivers the widget's broadcasts with its own identity and the
+          refresh button is the app's own PendingIntent. Exported, any app could send it a bundle
+          holding a class this app lacks, and AppWidgetProvider unparcels it and the process dies.
         -->
         <receiver
             android:name=".widget.HostWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

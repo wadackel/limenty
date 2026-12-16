@@ -5,10 +5,11 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * What a home-screen shortcut sends to open a host: a custom action, the host's id and nothing else.
+ * What a home-screen shortcut or a widget row sends to open a host: a custom action, the host's id
+ * and nothing else.
  *
  * It targets [OPEN_HOST_ALIAS], an `<activity-alias>` that is not exported, so only the system
- * starting a shortcut the app itself published can reach it. `MainActivity` is exported for the
+ * starting a shortcut the app itself published, or a `PendingIntent` the app made, can reach it. `MainActivity` is exported for the
  * launcher, and an explicit intent to it ignores intent filters, so the action alone proves
  * nothing: [readOpenHost] insists on the alias.
  */

@@ -87,7 +87,7 @@ object HostWidgetViews {
         if (hosts.isEmpty()) {
             views.setViewVisibility(R.id.widget_count_number, View.GONE)
             views.setTextViewText(R.id.widget_count_label, context.getString(emptyText(content, short = true)))
-            views.setContentDescription(android.R.id.background, context.getString(emptyText(content, short = true)))
+            views.setContentDescription(android.R.id.background, context.getString(emptyText(content)))
         } else {
             val connected = hosts.count { it.connected }
             views.setViewVisibility(R.id.widget_count_number, View.VISIBLE)
@@ -104,6 +104,7 @@ object HostWidgetViews {
     }
 
     private fun emptyText(content: WidgetContent, short: Boolean = false): Int = when {
+        content is WidgetContent.Unreadable && short -> R.string.widget_unreadable_short
         content is WidgetContent.Unreadable -> R.string.widget_unreadable
         short -> R.string.widget_no_hosts_short
         else -> R.string.widget_no_hosts
@@ -117,9 +118,9 @@ object HostWidgetViews {
     }.joinToString(", ")
 
     /**
-     * Mutable because each row fills in its host's id. The component and action are set here, and a
-     * fill-in cannot replace a field that is set, so the most the launcher holding it can change is
-     * which saved host opens, which the alias's rules would accept from a shortcut too.
+     * Mutable because each row fills in its host's id. A fill-in cannot replace the component or the
+     * action set here, and of what it can add `MainActivity` reads only the host id, so the most the
+     * launcher holding it can change is which saved host opens (docs/security.md, "Home-screen widget").
      */
     private fun openHostTemplateIntent(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
@@ -128,14 +129,18 @@ object HostWidgetViews {
         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** What the launcher icon sends, so an open app comes forward as it is rather than starting over. */
+    /**
+     * Opens the host list. Starting the task over is what gets there from a terminal left open: the
+     * launcher icon's intent would bring that terminal back instead. Sessions live in the container,
+     * so nothing connected is lost with the old screen.
+     */
     private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
         REQUEST_OPEN_APP,
         Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         PendingIntent.FLAG_IMMUTABLE,
     )
 
