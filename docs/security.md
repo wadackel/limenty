@@ -222,6 +222,11 @@ enough that a current macOS or OpenSSH server will refuse it outright.
 Host keys, known-hosts entries and credentials are per host *and port*: the same name on another
 port is a different host, because it may well be a different machine.
 
+Every session asks the server to set `LC_TERMINAL=Limenty` and `LC_TERMINAL_VERSION` to the app's
+version, as iTerm2 does, so a login script can tell where the login came from. That is all a
+server learns about the client beyond what SSH itself carries. A server that refuses the variables
+is connected to all the same.
+
 ## Remote output
 
 The terminal treats every byte from the remote as untrusted. Two paths deserve spelling out,

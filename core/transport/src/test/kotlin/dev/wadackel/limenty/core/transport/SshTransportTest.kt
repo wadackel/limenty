@@ -7,12 +7,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.apache.sshd.common.channel.Channel
+import org.apache.sshd.common.channel.ChannelFactory
+import org.apache.sshd.common.channel.RequestHandler
 import org.apache.sshd.common.keyprovider.KeyPairProvider
 import org.apache.sshd.common.signature.BuiltinSignatures
+import org.apache.sshd.server.channel.ChannelSession
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.security.KeyPairGenerator
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * SSH connection behaviour, exercised against a real SSH server running in this process.
@@ -390,6 +396,59 @@ class SshTransportTest {
     @Test
     fun `resizing before a connection exists is harmless`(): Unit = runBlocking {
         newTransport().resize(80, 24, 800, 480)
+    }
+
+    // --- environment ---
+
+    @Test
+    fun `the requested environment reaches the remote shell`(): Unit = runBlocking {
+        val received = ConcurrentHashMap<String, String>()
+        val recording = TestSshServer(shellFactory = { channel ->
+            received.putAll(channel.environment.env)
+            EchoShell()
+        }).start()
+        try {
+            val ssh = newTransport()
+            ssh.connect(config(port = recording.port).copy(environment = mapOf("LC_TERMINAL" to "Limenty", "LC_TERMINAL_VERSION" to "1.2.3")))
+            ssh.readUntil { it.contains("ready") }
+
+            assertThat(received).containsEntry("LC_TERMINAL", "Limenty")
+            assertThat(received).containsEntry("LC_TERMINAL_VERSION", "1.2.3")
+        } finally {
+            runCatching { transport?.disconnect() }
+            recording.stop()
+        }
+    }
+
+    @Test
+    fun `a server that refuses the environment is still connected to`(): Unit = runBlocking {
+        // Answers every `env` request with a failure, as sshd does for a name outside `AcceptEnv`.
+        val refusals = AtomicInteger()
+        val refusingSession = object : ChannelFactory {
+            override fun getName(): String = "session"
+
+            override fun createChannel(session: org.apache.sshd.common.session.Session): Channel = object : ChannelSession() {
+                override fun handleEnvParsed(name: String, value: String): RequestHandler.Result {
+                    refusals.incrementAndGet()
+                    return RequestHandler.Result.ReplyFailure
+                }
+            }
+        }
+        val refusing = TestSshServer(configure = {
+            channelFactories = channelFactories.map { if (it.name == "session") refusingSession else it }
+        }).start()
+        try {
+            val ssh = newTransport()
+            ssh.connect(config(port = refusing.port).copy(environment = mapOf("LC_TERMINAL" to "Limenty")))
+
+            assertThat(refusals.get()).isEqualTo(1)
+            assertThat(ssh.state.value).isEqualTo(ConnectionState.Connected)
+            ssh.write("still here".toByteArray())
+            assertThat(ssh.readUntil { it.contains("still here") }).contains("still here")
+        } finally {
+            runCatching { transport?.disconnect() }
+            refusing.stop()
+        }
     }
 
     // --- state observability ---

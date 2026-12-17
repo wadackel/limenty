@@ -24,6 +24,11 @@ data class ConnectionConfig(
      * could not be found on this network, and nothing is dialled.
      */
     val address: String? = host,
+    /**
+     * Variables asked for on the session before the shell starts. A server is free to refuse any of
+     * them, and a refusal costs the connection nothing.
+     */
+    val environment: Map<String, String> = emptyMap(),
 ) {
     init {
         // Every login is a failed attempt on the server, and an empty password cannot succeed. A

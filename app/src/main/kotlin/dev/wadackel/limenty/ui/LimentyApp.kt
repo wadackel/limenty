@@ -840,6 +840,17 @@ private suspend fun connectionConfig(
     initialColumns = session.emulator.columns,
     initialRows = session.emulator.rows,
     address = if (host.lan) container.lan.resolve(host.hostname, LAN_WAIT_MILLIS)?.address else host.hostname,
+    environment = TERMINAL_IDENTITY,
+)
+
+/**
+ * Who the remote is talking to, for a login script that wants to tell. The pair iTerm2 sends, so
+ * scripts that already read it read this the same way. `TERM_PROGRAM` would say it more plainly,
+ * but the sshd configs that accept anything at all — macOS's, Debian's — accept `LANG` and `LC_*`.
+ */
+private val TERMINAL_IDENTITY = mapOf(
+    "LC_TERMINAL" to "Limenty",
+    "LC_TERMINAL_VERSION" to BuildConfig.VERSION_NAME,
 )
 
 /** How long a connection waits for a LAN host to be found, discovery having just started. */
