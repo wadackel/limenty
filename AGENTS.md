@@ -37,22 +37,21 @@ own IME, a network that is not the host's — so a feature or a fix is also seen
 phone is available. Often it is not: the owner is using it, or is out where it cannot be reached.
 
 ```sh
-tools/app devices               # is the phone attached at all
+tools/dev info                  # is the phone there; reconnects it if it dropped off adb
 tools/dev run                   # build, install over the existing app, launch
-# reproduce the change on the device: `adb -s <phone serial> shell input ...` (the serial from
-# `tools/app devices`; bare adb refuses with the emulator attached), or type into a session
+# reproduce the change on the device: `tools/dev adb shell input ...`, or type into a session
 tools/dev shot                  # then read the image
 tools/dev log                   # the event sequence; look for warnings nobody asked for
 tools/dev crash                 # should be empty
 ```
 
 - **Ask before installing on it or driving it.** `tools/dev run` replaces the running app, which
-  ends the SSH sessions the owner has open, and `adb shell input` types into whatever is on their
-  screen. Ask right before the first of either; a yes covers the rest of that piece of work, and
-  the next piece asks again. Reading — `tools/dev shot`, `log`, `crash` — changes nothing on the
-  phone and needs no asking.
+  ends the SSH sessions the owner has open, and `tools/dev adb shell input` types into whatever is
+  on their screen. Ask right before the first of either; a yes covers the rest of that piece of
+  work, and the next piece asks again. Reading — `tools/dev shot`, `log`, `crash` — changes
+  nothing on the phone and needs no asking.
 - **Without the phone, the emulator's check is the check.** When the owner says no, when
-  `tools/app devices` does not list the phone, or when nobody is there to answer (an unattended
+  `tools/dev info` cannot find the phone, or when nobody is there to answer (an unattended
   run), verify on the emulator and finish the work, merge included. Do not ask the owner to
   reconnect it; they may be away from it. The report says the change was not seen on the phone
   and lists what to try there.
@@ -65,33 +64,35 @@ tools/dev crash                 # should be empty
 - **Say what was seen.** The report names the device, the commit that was installed, and what the
   screen and the log showed.
 
-## The phone is reachable without the cable, but not the way the platform suggests
+## Let `tools/dev` find the phone
 
-`tools/dev wifi` puts it on the network. Run it once with the cable in; adb's USB entry then
-disappears, because arming the listener restarts adbd, and what is left is the network one. Even
-so, the phone is out of reach some of the time — after a reboot, or wherever the owner has taken
-it. That is the ordinary case the section above covers, not a connection to repair before
-finishing.
+Every `tools/dev` command that finds no phone on adb looks for it before giving up: the
+wireless-debugging services adb sees over mDNS, the addresses and ports it reached the phone at
+before (recorded from the phone itself into `~/.cache/limenty`), and the fixed port
+`tools/dev wifi` arms. So do not work out the phone's address or port by hand, and do not `adb
+connect` or `adb pair` yourself: run the command you wanted and read what it says.
 
-Android's own wireless debugging is a trap here. Its toggle can be on, `adb_wifi_enabled` can read
-`1`, and the listener will still be bound to loopback and nothing else — it only starts properly
-when the device is on Wi-Fi, and this phone usually is not:
+When it cannot find the phone, it prints the one thing to do on the phone and the command to run
+after it:
 
-```
-LISTEN [::ffff:127.0.0.1]:40491     # the toggle is on. nothing can reach it.
-```
+- **Wireless debugging is on but the port moved** (it changes every time the toggle is switched):
+  the owner reads "IP address & Port" off the Wireless debugging screen, then
+  `tools/dev connect <port>`. Every address the phone had is tried on that port, so the address
+  shown there need not be reachable from this machine.
+- **This computer was never paired**: `tools/dev pair <address>:<port> <code>` with the pairing
+  dialog's own port and code. A phone this computer paired with before does not need pairing
+  again, only the port above.
+- **Neither is available**: the cable once, and `tools/dev wifi`, which arms a plain TCP listener
+  on a fixed port. A reboot clears that listener.
 
-So `tools/dev wifi` arms the plain TCP listener instead, which binds everywhere, and connects over
-the tailnet address the phone already has. That works on mobile data and from anywhere, at the
-cost of two things worth knowing:
+Asking the owner for any of these is asking them to reconnect the phone: do it only when they are
+there and have offered it. Otherwise this is the "without the phone" case above.
 
-- **A reboot clears it.** The listener is gone and the cable is needed once more to arm it again.
-- **It is slower.** A debug install is around 13s over the tailnet against 3-4s over the cable, so
-  a change-build-look loop is noticeably longer.
-
-If the phone is on the same Wi-Fi as the machine, Android's own pairing flow is the better path —
-it survives reboots and the link is local. Check what the device actually has before assuming
-either: `adb shell ip -o -f inet addr`.
+Android's own wireless debugging only listens properly while the phone is on Wi-Fi; with the toggle
+on and no Wi-Fi it binds to loopback, and every connect is refused although the screen says it is
+on. `tools/dev wifi`'s listener binds everywhere, so it is reachable over mobile data through a VPN
+address the phone has (a tailnet, for one), at the cost of being slower than the cable: a debug
+install over a relayed link can take several times as long.
 
 ## adb's server crashes on its own
 
@@ -99,8 +100,9 @@ The adb server from platform-tools 37 aborts by itself: a panic in its mDNS disc
 a start-up race when several adb clients launch it at once. macOS keeps the reports in
 `~/Library/Logs/DiagnosticReports/adb-*.ips`. Every device drops with it, and the next command
 starts a fresh server that lists the emulator, USB and mDNS-found devices again over about a
-second, the emulator as `offline` first. A phone attached with `adb connect` (the tailnet path of
-`tools/dev wifi`) is not remembered: `adb connect <host>:5555` brings it back.
+second, the emulator as `offline` first. A phone attached with `adb connect` (the network path of
+`tools/dev wifi`, or a port typed into `tools/dev connect`) is not remembered by adb; the next
+`tools/dev` command connects it again.
 
 It shows up as a failure that looks like something else:
 
@@ -114,7 +116,8 @@ adb: device offline
   not a test failure and not a reason to change the test.
 - **Go through `tools/*`, not bare `adb`.** They wait for the device list to settle before
   picking a device (`LIMENTY_ADB_WAIT`, 30s by default), and they name a device instead of letting
-  adb refuse because the phone and the emulator are both attached.
+  adb refuse because the phone and the emulator are both attached. For anything on the phone they
+  have no command for, `tools/dev adb <args>` runs adb against it the same way.
 - **Run adb-using commands one at a time.** Parallel ones are what lose the start-up race.
 - **Move a long run to a private adb server.** When the shared one keeps falling over, start the
   emulator and run the tests with `LIMENTY_ADB_PORT=5047` set on both (see

@@ -18,15 +18,37 @@ case "${ANDROID_SERIAL:-}" in emulator-*) refuse_emulator ANDROID_SERIAL "$ANDRO
 [ -z "${LIMENTY_AVD:-}" ] || refuse_emulator LIMENTY_AVD "$LIMENTY_AVD"
 
 . tools/lib/adb.sh
+. tools/lib/phone.sh
 adb_settle
-SERIAL="${LIMENTY_DEVICE:-$("$ADB" devices | awk '$2=="device" && $1 !~ /^emulator-/ {print $1; exit}')}"
 PKG=dev.wadackel.limenty.debug
 APK=app/build/outputs/apk/debug/app-debug.apk
-# Fixed rather than the random one Android's own wireless debugging picks, so reconnecting is
-# something you can type instead of something you have to look up on the device first.
-WIFI_PORT=5555
 
-[ -n "$SERIAL" ] || { echo "no physical device attached" >&2; exit 1; }
+case "${1:-}" in
+  # Read "IP address & Port" off the phone's Wireless debugging screen; the address is optional,
+  # since every address the phone was reached at before is tried on that port.
+  connect)
+    serial=$(phone_find "${2:-}") || { phone_help; exit 1; }
+    phone_remember "$serial"
+    echo "$serial"; exit 0 ;;
+  # Pairing goes over the port shown in the pairing dialog, which is not the one to connect on.
+  pair)
+    [ $# -eq 3 ] || { echo "usage: tools/dev pair <address>:<port> <code>" >&2; exit 2; }
+    "$ADB" pair "$2" "$3" || exit 1
+    serial=$(phone_find) || {
+      echo "paired; now run tools/dev connect <port> with the port under \"IP address & Port\"" >&2
+      exit 1
+    }
+    phone_remember "$serial"
+    echo "$serial"; exit 0 ;;
+esac
+
+# A phone that dropped off adb (a server restart, a toggle, a network change) is looked for before
+# giving up, so the usual answer to "no device" is that the command just works.
+SERIAL="${LIMENTY_DEVICE:-$(phone_attached)}"
+if [ -z "$SERIAL" ]; then
+  SERIAL=$(phone_find) || { phone_help; exit 1; }
+fi
+phone_remember "$SERIAL"
 adb_() { "$ADB" -s "$SERIAL" "$@"; }
 
 list_displays() { adb_ shell dumpsys SurfaceFlinger --display-id 2>/dev/null | sed -n 's/^Display \([0-9]*\).*/\1/p'; }
@@ -74,6 +96,18 @@ case "${1:-}" in
             adb_ shell run-as "$PKG" cat "files/diagnostics/$f" > "$dest/$f"; echo "$dest/$f"
           done ;;
   fold)   adb_ shell dumpsys sensorservice | grep -i hinge | head -3 ;;
+  # Anything else on the phone (input, uiautomator, dumpsys), after the same wait for adb and the
+  # same search for the phone as every command here. A serial typed into bare adb goes stale when
+  # the adb server restarts, and bare adb refuses outright while an emulator is attached too.
+  adb)    shift
+          # Both wipe the owner's saved hosts and credentials; see AGENTS.md.
+          case " $* " in
+            *" uninstall "*|*"pm clear"*|*"pm uninstall"*)
+              echo "tools/dev adb: refusing, this wipes the app's data on the phone." >&2
+              echo "  To replace the app and keep its data: tools/dev run" >&2
+              exit 2 ;;
+          esac
+          adb_ "$@" ;;
   # Put the device on the network so the cable can come out. Android's own wireless debugging
   # only starts its listener when the device is on Wi-Fi — with the toggle on but no Wi-Fi it
   # binds to loopback and nothing else, which looks identical to it working until you try to
@@ -96,9 +130,10 @@ case "${1:-}" in
           [ -n "$host" ] || host=$(echo "$addr" | awk '$1 ~ /^tun/ {print $2; exit}')
           [ -n "$host" ] || { echo "tools/dev wifi: the device has no address to reach it on" >&2
                               echo "$addr" >&2; exit 1; }
-          adb_ tcpip "$WIFI_PORT" >/dev/null
+          adb_ tcpip "$PHONE_TCPIP_PORT" >/dev/null
           sleep 3
-          "$ADB" connect "$host:$WIFI_PORT"
-          echo "unplug the cable; commands follow LIMENTY_DEVICE=$host:$WIFI_PORT" ;;
-  *)      echo "usage: tools/dev {info|run|debug|shot [path]|displays|log|logf|crash|dump [dir]|fold|wifi}" >&2; exit 2 ;;
+          "$ADB" connect "$host:$PHONE_TCPIP_PORT"
+          phone_prepend "$PHONE_ENDPOINTS" "$host:$PHONE_TCPIP_PORT"
+          echo "unplug the cable; tools/dev finds it at $host:$PHONE_TCPIP_PORT from now on" ;;
+  *)      echo "usage: tools/dev {info|run|debug|shot [path]|displays|log|logf|crash|dump [dir]|fold|wifi|connect [port]|pair <address>:<port> <code>|adb <args>}" >&2; exit 2 ;;
 esac
