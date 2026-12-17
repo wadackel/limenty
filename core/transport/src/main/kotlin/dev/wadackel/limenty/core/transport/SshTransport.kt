@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.SSHException
+import net.schmizz.sshj.connection.ConnectionException
 import net.schmizz.sshj.connection.channel.direct.PTYMode
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.connection.channel.direct.SessionChannel
@@ -137,6 +138,7 @@ class SshTransport(
 
         val newSession = ssh.startSession()
         session = newSession
+        requestEnvironment(newSession, config.environment)
         // The last argument is the pty's initial terminal modes, and an empty map does not mean
         // "no opinion" — it means the server's defaults, which include IXON. That makes Ctrl-S the
         // stop character, so at a shell prompt it silently freezes the screen with nothing on it
@@ -165,6 +167,31 @@ class SshTransport(
             "rows" to config.initialRows,
             "ixon" to false,
         )
+    }
+
+    /**
+     * Asks for each variable, carrying on whichever way the server answers.
+     *
+     * sshj waits for the reply and throws when the server says no, and saying no is what a server
+     * without a matching `AcceptEnv` does — stock OpenSSH accepts none. Letting that through would
+     * make such a server impossible to reach over a variable nobody there asked for.
+     *
+     * Only a refusal is let through. sshj raises a refusal bare, and wraps a timeout or a dying
+     * transport in the same exception type with the reason as its cause; swallowing those too would
+     * wait out a timeout per variable on a server that has stopped answering, and log it as a no.
+     */
+    private fun requestEnvironment(session: Session, environment: Map<String, String>) {
+        if (environment.isEmpty()) return
+        val refused = environment.filter { (name, value) ->
+            try {
+                session.setEnvVar(name, value)
+                false
+            } catch (error: ConnectionException) {
+                if (error.cause != null) throw error
+                true
+            }
+        }.keys
+        log.i("env.requested", "accepted" to (environment.keys - refused).joinToString(","), "refused" to refused.joinToString(","))
     }
 
     private fun startReading() {

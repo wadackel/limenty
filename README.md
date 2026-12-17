@@ -83,6 +83,10 @@ screen in a host's menu to keep a shortcut to it where you can reach it with one
 widget lists your hosts on the home screen and shows which are connected; pressing one opens or
 connects it. A locked app asks to unlock first.
 
+A login script can tell a Limenty session apart: it arrives with `LC_TERMINAL=Limenty`, the
+variable iTerm2 sets, so `.zshrc` can attach to tmux when the login comes from the phone. A tmux
+server started from such a login passes the variable on to its panes, so check `$TMUX` as well.
+
 ### Finds machines on your network
 
 Macs with Remote Login and other hosts advertising `_ssh._tcp` over Bonjour appear in the host
