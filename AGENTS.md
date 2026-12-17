@@ -39,18 +39,17 @@ phone is available. Often it is not: the owner is using it, or is out where it c
 ```sh
 tools/dev info                  # is the phone there; reconnects it if it dropped off adb
 tools/dev run                   # build, install over the existing app, launch
-# reproduce the change on the device: `adb -s <phone serial> shell input ...` (the serial from
-# `tools/app devices`; bare adb refuses with the emulator attached), or type into a session
+# reproduce the change on the device: `tools/dev adb shell input ...`, or type into a session
 tools/dev shot                  # then read the image
 tools/dev log                   # the event sequence; look for warnings nobody asked for
 tools/dev crash                 # should be empty
 ```
 
 - **Ask before installing on it or driving it.** `tools/dev run` replaces the running app, which
-  ends the SSH sessions the owner has open, and `adb shell input` types into whatever is on their
-  screen. Ask right before the first of either; a yes covers the rest of that piece of work, and
-  the next piece asks again. Reading — `tools/dev shot`, `log`, `crash` — changes nothing on the
-  phone and needs no asking.
+  ends the SSH sessions the owner has open, and `tools/dev adb shell input` types into whatever is
+  on their screen. Ask right before the first of either; a yes covers the rest of that piece of
+  work, and the next piece asks again. Reading — `tools/dev shot`, `log`, `crash` — changes
+  nothing on the phone and needs no asking.
 - **Without the phone, the emulator's check is the check.** When the owner says no, when
   `tools/dev info` cannot find the phone, or when nobody is there to answer (an unattended
   run), verify on the emulator and finish the work, merge included. Do not ask the owner to
@@ -117,7 +116,8 @@ adb: device offline
   not a test failure and not a reason to change the test.
 - **Go through `tools/*`, not bare `adb`.** They wait for the device list to settle before
   picking a device (`LIMENTY_ADB_WAIT`, 30s by default), and they name a device instead of letting
-  adb refuse because the phone and the emulator are both attached.
+  adb refuse because the phone and the emulator are both attached. For anything on the phone they
+  have no command for, `tools/dev adb <args>` runs adb against it the same way.
 - **Run adb-using commands one at a time.** Parallel ones are what lose the start-up race.
 - **Move a long run to a private adb server.** When the shared one keeps falling over, start the
   emulator and run the tests with `LIMENTY_ADB_PORT=5047` set on both (see

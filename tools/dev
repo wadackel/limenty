@@ -96,6 +96,18 @@ case "${1:-}" in
             adb_ shell run-as "$PKG" cat "files/diagnostics/$f" > "$dest/$f"; echo "$dest/$f"
           done ;;
   fold)   adb_ shell dumpsys sensorservice | grep -i hinge | head -3 ;;
+  # Anything else on the phone (input, uiautomator, dumpsys), after the same wait for adb and the
+  # same search for the phone as every command here. A serial typed into bare adb goes stale when
+  # the adb server restarts, and bare adb refuses outright while an emulator is attached too.
+  adb)    shift
+          # Both wipe the owner's saved hosts and credentials; see AGENTS.md.
+          case " $* " in
+            *" uninstall "*|*"pm clear"*|*"pm uninstall"*)
+              echo "tools/dev adb: refusing, this wipes the app's data on the phone." >&2
+              echo "  To replace the app and keep its data: tools/dev run" >&2
+              exit 2 ;;
+          esac
+          adb_ "$@" ;;
   # Put the device on the network so the cable can come out. Android's own wireless debugging
   # only starts its listener when the device is on Wi-Fi — with the toggle on but no Wi-Fi it
   # binds to loopback and nothing else, which looks identical to it working until you try to
@@ -123,5 +135,5 @@ case "${1:-}" in
           "$ADB" connect "$host:$PHONE_TCPIP_PORT"
           phone_prepend "$PHONE_ENDPOINTS" "$host:$PHONE_TCPIP_PORT"
           echo "unplug the cable; tools/dev finds it at $host:$PHONE_TCPIP_PORT from now on" ;;
-  *)      echo "usage: tools/dev {info|run|debug|shot [path]|displays|log|logf|crash|dump [dir]|fold|wifi|connect [port]|pair <address>:<port> <code>}" >&2; exit 2 ;;
+  *)      echo "usage: tools/dev {info|run|debug|shot [path]|displays|log|logf|crash|dump [dir]|fold|wifi|connect [port]|pair <address>:<port> <code>|adb <args>}" >&2; exit 2 ;;
 esac
