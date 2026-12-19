@@ -52,7 +52,7 @@ jobs:
       # here — this action only stores it when given an encryption key, since it can hold secrets.
       # Each run reconfigures. That costs seconds, and is worth knowing before someone spends an
       # afternoon asking why the cache never hits.
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
@@ -98,7 +98,7 @@ jobs:
       - name: Lint (ktlint)
         run: nix develop -c ktlint
 
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
@@ -132,7 +132,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: $/.github/actions/setup-nix
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
