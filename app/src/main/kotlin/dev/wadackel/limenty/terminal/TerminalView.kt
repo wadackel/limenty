@@ -372,7 +372,10 @@ class TerminalView(context: Context) : TerminalInputView(context) {
                 }
 
                 val fingers = current.pointerCount
-                val vertical = abs(distanceY) >= abs(distanceX)
+                val vertical = dragIsVertical ?: (abs(distanceY) >= abs(distanceX)).also { dragIsVertical = it }
+                // A frame that only moved across the drag's axis has no direction along it, and
+                // reading one out of a zero would fire whatever the opposite swipe is bound to.
+                if ((if (vertical) distanceY else distanceX) == 0f) return true
                 val gesture = when {
                     fingers >= 2 && vertical -> if (distanceY > 0) Gesture.TwoFingerSwipeUp else Gesture.TwoFingerSwipeDown
                     fingers >= 2 -> if (distanceX > 0) Gesture.TwoFingerSwipeLeft else Gesture.TwoFingerSwipeRight
@@ -381,7 +384,7 @@ class TerminalView(context: Context) : TerminalInputView(context) {
                 }
                 return when (val behaviour = gestures[gesture]) {
                     is GestureBehaviour.Scroll -> {
-                        dragScroll(distanceY, current)
+                        if (vertical) dragScroll(distanceY, current) else dragScrollSideways(distanceX, start ?: current)
                         true
                     }
                     is GestureBehaviour.SelectText -> {
@@ -441,6 +444,14 @@ class TerminalView(context: Context) : TerminalInputView(context) {
 
     /** True once a discrete behaviour has fired for the current drag. */
     private var dragBehaviourFired = false
+
+    /**
+     * Which way the current drag runs, or null until it has moved.
+     *
+     * Decided once rather than per frame: a finger never travels straight, and the frames of a
+     * vertical scroll that happened to go sideways would each count as a swipe left or right.
+     */
+    private var dragIsVertical: Boolean? = null
 
     /** Where a long press bound to selection landed, until the finger lifts or moves away. */
     private var heldPress: PointF? = null
@@ -654,6 +665,24 @@ class TerminalView(context: Context) : TerminalInputView(context) {
 
         active.scrollBy(-lines)
         invalidate()
+    }
+
+    /**
+     * Scrolls sideways by the wheel, one step for each cell the finger crosses.
+     *
+     * Only the remote can do this: a line is wrapped or cut at the screen's width before it gets
+     * here, so there is nothing of our own beside the screen, and without mouse tracking the drag
+     * does nothing. Every step is sent, uncapped, or the content would fall behind the finger.
+     *
+     * [from] is where the drag began, not where the finger is. Claude Code scrolls the one table or
+     * code block under the pointer, and a finger drifting off a short one would stop it halfway.
+     */
+    private fun dragScrollSideways(distanceX: Float, from: MotionEvent) {
+        scrollRemainder += distanceX
+        val columns = (scrollRemainder / metrics.cellWidth).toInt()
+        scrollRemainder -= columns * metrics.cellWidth
+        val button = if (columns < 0) MouseEncoder.Button.WheelLeft else MouseEncoder.Button.WheelRight
+        repeat(abs(columns)) { reportMouse(from, button, MouseEncoder.Action.Press) }
     }
 
     /** Selects the link or else the word under a point, which is what a long press means. */
@@ -919,6 +948,9 @@ class TerminalView(context: Context) : TerminalInputView(context) {
             // The detector's own long press ended here as well, and the fingers went back to
             // scrolling and two-finger swipes.
             detectorOut = false
+            // The detector measures a two-finger swipe afresh from here, so its axis is its own.
+            dragIsVertical = null
+            scrollRemainder = 0f
         }
         if (event.actionMasked == MotionEvent.ACTION_MOVE) {
             if (longPress.move(event)) return true
@@ -938,6 +970,7 @@ class TerminalView(context: Context) : TerminalInputView(context) {
             longPress.start(event, (arrowPad.pressTimeMillis ?: ViewConfiguration.getLongPressTimeout()).toLong())
             releaseHeldPress()
             scrollRemainder = 0f
+            dragIsVertical = null
             dragBehaviourFired = false
             releaseHandle()
             handleGrabbed = session?.let { grabHandle(event, it) } == true

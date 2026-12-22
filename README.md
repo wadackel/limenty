@@ -51,7 +51,9 @@ icons.
 
 > [!TIP]
 > Turn on mouse mode in tmux (`set -g mouse on`) and a touch scroll moves tmux panes and Neovim
-> buffers, because Limenty sends it as wheel events.
+> buffers, because Limenty sends it as wheel events. A sideways swipe is a horizontal wheel, which
+> scrolls a table or code block that Claude Code's fullscreen mode cuts at the screen's edge, or a
+> Neovim buffer with `nowrap`.
 
 <p align="center">
   <img src="docs/images/key-editor.png" height="440" alt="Editing a key that sends Ctrl-b then c">&nbsp;&nbsp;
