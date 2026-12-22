@@ -75,6 +75,31 @@ class SwipeScrollTest {
         dispatch(MotionEvent.ACTION_UP, through.last())
     }
 
+    /** One finger from [down] to [joined], where a second lands beside it, then both across to [to]. */
+    private fun twoFingerDrag(target: TerminalView, down: Pair<Float, Float>, joined: Pair<Float, Float>, to: Pair<Float, Float>) {
+        var time = DOWN_AT
+        fun dispatch(action: Int, at: Pair<Float, Float>, pointers: Int) {
+            val properties = Array(pointers) { index -> MotionEvent.PointerProperties().apply { id = index } }
+            val coords = Array(pointers) { index ->
+                MotionEvent.PointerCoords().apply {
+                    x = at.first + index * SECOND_FINGER_GAP
+                    y = at.second
+                }
+            }
+            val event = MotionEvent.obtain(DOWN_AT, time, action, pointers, properties, coords, 0, 0, 1f, 1f, 0, 0, 0, 0)
+            target.onTouchEvent(event)
+            event.recycle()
+            time += FRAME_MILLIS
+        }
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        dispatch(MotionEvent.ACTION_DOWN, down, 1)
+        dispatch(MotionEvent.ACTION_MOVE, joined, 1)
+        dispatch(MotionEvent.ACTION_POINTER_DOWN or second, joined, 2)
+        dispatch(MotionEvent.ACTION_MOVE, to, 2)
+        dispatch(MotionEvent.ACTION_POINTER_UP or second, to, 2)
+        dispatch(MotionEvent.ACTION_UP, to, 1)
+    }
+
     /** The middle of a cell, so a drag of whole cells never lands on a rounding edge. */
     private fun TerminalView.cell(column: Float, row: Float) = (column + 0.5f) * metrics.cellWidth to (row + 0.5f) * metrics.cellHeight
 
@@ -145,6 +170,16 @@ class SwipeScrollTest {
         assertThat(keys).isEmpty()
     }
 
+    /** The first finger has already wobbled downwards, which must not make the two-finger swipe vertical. */
+    @Test
+    fun aTwoFingerSwipeBoundToScrollGoesSidewaysAsWell() {
+        val target = view(GestureBindings.Initial.with(Gesture.TwoFingerSwipeLeft, GestureBehaviour.Scroll))
+
+        twoFingerDrag(target, target.cell(20f, 2f), target.cell(20f, 4f), target.cell(9.9f, 4f))
+
+        assertThat(reports.filter { it.button != WHEEL_UP }).isEqualTo(List(10) { Wheel(WHEEL_RIGHT, column = 21, row = 3) })
+    }
+
     @Test
     fun aSidewaysSwipeDoesNothingWhenTheRemoteDoesNotListenToTheMouse() {
         val target = view(mouse = false)
@@ -180,6 +215,7 @@ class SwipeScrollTest {
         const val HEIGHT = 700
         const val DOWN_AT = 1_000L
         const val FRAME_MILLIS = 16L
+        const val SECOND_FINGER_GAP = 120f
         const val WHEEL_UP = 64
         const val WHEEL_LEFT = 66
         const val WHEEL_RIGHT = 67
