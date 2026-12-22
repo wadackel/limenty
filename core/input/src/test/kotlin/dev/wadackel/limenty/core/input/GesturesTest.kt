@@ -61,7 +61,7 @@ class GesturesTest {
     }
 
     @Test
-    fun `the initial preset shows the keyboard on tap, selects on long press, scrolls on a vertical swipe and zooms on pinch`() {
+    fun `the initial preset shows the keyboard on tap, selects on long press, scrolls on a swipe and zooms on pinch`() {
         val bindings = GestureBindings.Initial
 
         assertThat(bindings[Gesture.Tap]).isEqualTo(GestureBehaviour.ShowKeyboard)
@@ -69,7 +69,8 @@ class GesturesTest {
         assertThat(bindings[Gesture.LongPress]).isEqualTo(GestureBehaviour.SelectText)
         assertThat(bindings[Gesture.SwipeUp]).isEqualTo(GestureBehaviour.Scroll)
         assertThat(bindings[Gesture.SwipeDown]).isEqualTo(GestureBehaviour.Scroll)
-        assertThat(bindings[Gesture.SwipeLeft]).isEqualTo(GestureBehaviour.None)
+        assertThat(bindings[Gesture.SwipeLeft]).isEqualTo(GestureBehaviour.Scroll)
+        assertThat(bindings[Gesture.SwipeRight]).isEqualTo(GestureBehaviour.Scroll)
         assertThat(bindings[Gesture.TwoFingerTap]).isEqualTo(GestureBehaviour.None)
         assertThat(bindings[Gesture.PinchIn]).isEqualTo(GestureBehaviour.FontZoom)
         assertThat(bindings[Gesture.PinchOut]).isEqualTo(GestureBehaviour.FontZoom)

@@ -247,6 +247,20 @@ class TerminalSettingsTest {
         assertThat(values[Gesture.LongPress]).isEqualTo(GestureBehaviour.SelectText)
     }
 
+    /** A stored None may be one the user picked, and nothing on disk says it was only the default. */
+    @Test
+    fun aSwipeStoredAsNothingStaysUnboundWhenTheDefaultScrolls() {
+        context.getSharedPreferences("limenty-settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString("gestures", """{"SwipeLeft":"none","SwipeRight":"none","SwipeUp":"scroll"}""")
+            .commit()
+
+        val values = storedValues().gestures
+        assertThat(values[Gesture.SwipeLeft]).isEqualTo(GestureBehaviour.None)
+        assertThat(values[Gesture.SwipeRight]).isEqualTo(GestureBehaviour.None)
+        assertThat(values[Gesture.SwipeUp]).isEqualTo(GestureBehaviour.Scroll)
+    }
+
     @Test
     fun keysThatCannotBeReadUnbindOnlyTheirOwnGesture() {
         context.getSharedPreferences("limenty-settings", Context.MODE_PRIVATE)
