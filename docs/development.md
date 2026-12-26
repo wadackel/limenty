@@ -50,7 +50,10 @@ tools/app crash               # the platform crash buffer
 tools/app dump [dir]          # pull the on-device diagnostics reports
 tools/app devices             # what is attached, and which one commands will use
 tools/dev wifi                # put the phone on the network so the cable can come out
+tools/dev connect [port]      # find the phone again; the port is the one Wireless debugging shows
+tools/dev pair <addr:port> <code>  # pair with Android's wireless debugging, once per computer
 tools/dev info | shot | fold  # drive the physical device
+tools/dev adb <args>          # any other adb command, aimed at the phone
 ```
 
 Several devices are usually attached at once — an emulator, the phone over the cable, the phone
